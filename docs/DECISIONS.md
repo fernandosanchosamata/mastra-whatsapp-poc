@@ -40,12 +40,13 @@ Registro de decisiones del laboratorio. Cada nueva decisión debe incluir contex
 - **Decisión:** Assertions deterministas para estado, precios, esquemas, reglas, tools y confidencialidad de categorías; juez `openrouter/anthropic/claude-haiku-5.5` solo para calidad semántica/empatía/naturalidad en subconjunto de turnos. Capacidades críticas se repiten 3 veces. Fallos bloqueantes separados de scores de calidad.
 - **Consecuencias:** Menor costo, resultados reproducibles; el juez no puede "compensar" fallos bloqueantes. Detalle en `EVAL_SPECIFICATION.md`.
 
-## ADR-006 — Cloudflare Workers vía Hono adapter + `cf` + D1 como vía principal a evaluar
+## ADR-006 — Cloudflare Workers vía Hono adapter + `cf` + D1 como vía principal
 
-- **Fecha:** 2026-12-15 · **Estado:** Propuesta / a validar en Fase 1
-- **Contexto:** `@mastra/deployer@1.89.0` no exporta `CloudflareDeployer`; la guía oficial vigente para Cloudflare usa entry Worker con Hono adapter (`@mastra/hono`), CLI `cf`, flag `nodejs_compat` y `@mastra/cloudflare-d1`. El baseline usa DuckDB, LibSQL file, workspace local y `node:url`, incompatibles con Workers.
-- **Decisión:** En Fase 1, verificar si existe un deployer oficial alternativo compatible; si no, construir un Worker aislado con Hono adapter + `cf` + D1, sin importar `src/mastra/index.ts` actual. Excluir DuckDB/filesystem local/LibSQL file del bundle. Proteger endpoints con autenticación y secrets. Recursos solo de prueba, sin planes de pago.
-- **Consecuencias:** Posible duplicación mínima de configuración del agente para el Worker; requiere verificar Working Memory (scope thread/resource), observabilidad y límites de CPU/plan gratuito. Si el Worker no es viable, documentar no-go y evaluar storage/entorno alternativo.
+- **Fecha:** 2026-12-15 · **Estado:** Aceptada para smoke local; validación remota pendiente (paso 1.6)
+- **Contexto:** `@mastra/deployer@1.89.0` no exporta `CloudflareDeployer`; existe `@mastra/deployer-cloudflare@1.3.3` en npm (peer wrangler ^4, core >=1.86), pero no se instaló ni evaluó. La guía oficial vigente para Cloudflare usa entry Worker con Hono adapter (`@mastra/hono`), CLI `cf`, flag `nodejs_compat` y `@mastra/cloudflare-d1`. El baseline usa DuckDB, LibSQL file, workspace local y `node:url`, incompatibles con Workers.
+- **Decisión:** Construir un Worker aislado (`workers/cloudflare-smoke/`) con Hono adapter + `cf` + D1, sin importar `src/mastra/index.ts` actual. Excluir DuckDB/filesystem local/LibSQL file del bundle. Proteger endpoints con autenticación y secrets. Recursos solo de prueba, sin planes de pago. No se evaluó `@mastra/deployer-cloudflare` porque el entry Worker propio permite control directo de auth/rutas y ya era la vía recomendada; queda como alternativa si se requiere automatizar el despliegue.
+- **Evidencia Fase 1 (local, 2026-12-15):** `npm run typecheck` y `cf build` OK; `cf dev` local con D1 auto-inicializado; `/api/agents` protegido (401/200); historial, Structured Output Zod strict, WM Zod scope `thread` con persistencia tras reinicio y tool calling verificados; bundle 26.2 MB sin comprimir / 6.0 MB gzip; `cf workers check` local startup 1316 ms ventana / 485 ms activo.
+- **Consecuencias / riesgos:** Duplicación mínima de configuración del agente para el Worker; D1 no soporta observabilidad (se usa `logger: false` y métricas devueltas por `generate`); Working Memory `thread` funciona en D1, scope `resource` no probado; bundle grande y plan gratuito con **10 ms CPU/request** y startup 1 s: riesgo alto sin medición remota, posible necesidad de Workers Paid (requiere autorización). Si el smoke remoto no es viable, documentar no-go y evaluar storage/entorno alternativo.
 
 ## ADR-007 — Modelos fijados y verificados en registry
 
@@ -67,3 +68,14 @@ Registro de decisiones del laboratorio. Cada nueva decisión debe incluir contex
 - **Contexto:** El encargo pide ejecutar únicamente Fase 0 y presentar el plan para revisión antes de Fase 1; no habilitar servicios de pago ni recursos de clientes sin autorización.
 - **Decisión:** Detenerse al finalizar Fase 0. No instalar dependencias, modificar código ni desplegar hasta recibir aprobación explícita de la Fase 1 y autorización de recursos Cloudflare de prueba.
 - **Consecuencias:** El progreso queda documentado en `HANDOFF.md` para que otro agente retome tras la aprobación.
+
+## ADR-010 — Smoke Worker: inicialización perezosa por isolate, secrets por binding y auth en dos capas
+
+- **Fecha:** 2026-12-15 · **Estado:** Aceptada (local; sujeta a validación remota)
+- **Contexto:** El Worker recibe `env` por request (bindings D1/secrets) y `process.env` no es fuente fiable de secrets; inicializar Mastra en top-level con un `env` fijo impide usar bindings correctamente y agranda el costo de startup. El plan exige proteger todos los endpoints.
+- **Decisión:**
+  1. `createApp(env)` crea `D1Store`/`Memory`/agentes/`Mastra`/`MastraServer` y se cachea como promesa por isolate en `src/index.ts` (se resetea si falla); `/health` se atiende antes sin inicializar Mastra.
+  2. El modelo usa `OpenAICompatibleConfig` con `apiKey: env.OPENROUTER_API_KEY` explícita (no `process.env`).
+  3. Auth fail-closed: middleware Hono con comparación en tiempo constante para `Authorization: Bearer <SMOKE_AUTH_TOKEN>` en `/api/*` y `/smoke/*` (503 si falta secret, 401 si token inválido) **más** `SimpleAuth` en `server.auth` de Mastra. Middleware registrado antes de `server.init()`.
+  4. `logger: false` y sin DuckDB/observabilidad pesada; uso de `usage`/`totalUsage`/`toolCalls`/`toolResults` de `generate` y tiempos medidos en handler.
+- **Consecuencias:** Funciona en workerd local con D1; la inicialización ocurre en el primer request autenticado (no en `/health`), lo que puede afectar el primer request remoto (medir tras deploy). Si en el futuro se requiere streaming/observabilidad, revisar `ctx.waitUntil`, storage composite/exporter y CPU.

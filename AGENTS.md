@@ -8,9 +8,10 @@ No es todavía el producto definitivo. Solo se implementa lo necesario para repr
 
 ## Estado actual
 
-- **Fase 0 completada** (2026-12-15). Pendiente de revisión humana antes de iniciar la Fase 1.
-- No se modificó código fuente en la Fase 0; solo se creó documentación en `docs/`.
-- El baseline existente se conserva sin refactorizar.
+- **Fase 0 completada** (2026-12-15). Aprobación humana para Fase 1 recibida; Fase 1 ejecutada en local.
+- **Fase 1 (2026-12-15):** Worker aislado en `workers/cloudflare-smoke/` con Hono + `@mastra/hono` + `cf` + D1 local; smoke local de auth, OpenRouter, historial, Structured Output Zod, Working Memory Zod (scope `thread`, persistencia tras reinicio) y tool calling verificado. Evidencia en `docs/CAPABILITY_MATRIX.md` §4 y `docs/HANDOFF.md`.
+- **Pendiente Fase 1.6:** deploy remoto en Cloudflare bloqueado por falta de autenticación (`cf auth whoami` → `authenticated: false`); requiere login/autorización humana y decisión sobre plan gratuito (10 ms CPU/request) vs Workers Paid.
+- El baseline existente se conserva sin refactorizar (hashes sin cambios).
 
 ## Restricciones críticas
 
@@ -58,7 +59,7 @@ No existen aún `tests/`, `evals/`, tools comerciales, workflows ni processors.
 
 0. **Trabajar únicamente en la rama `main`.** No crear ramas de trabajo ni features; hacer commits y push directamente a `main` en el repositorio remoto `origin`.
 1. Leer `AGENTS.md`, `docs/HANDOFF.md`, `docs/DISCOVERY_PLAN.md` y `docs/DECISIONS.md`; consultar `docs/CAPABILITY_MATRIX.md` y `docs/EVAL_SPECIFICATION.md` según la tarea.
-2. Verificar en `docs/HANDOFF.md` qué fase está autorizada. La Fase 1 no debe iniciarse hasta recibir revisión/aprobación humana de la Fase 0.
+2. Verificar en `docs/HANDOFF.md` qué fase está autorizada. La Fase 2 no debe iniciarse hasta cerrar o decidir el bloqueo remoto de la Fase 1.
 3. Cargar la skill `mastra` y verificar las APIs en la documentación embebida de la versión instalada antes de codificar.
 4. Implementar tareas de la fase autorizada, preservando el baseline y manteniendo cambios pequeños y trazables.
 5. Ejecutar pruebas deterministas primero; estimar y registrar costos antes de cualquier ejecución con LLM.
@@ -69,6 +70,11 @@ No existen aún `tests/`, `evals/`, tools comerciales, workflows ni processors.
 ```powershell
 npm run dev          # Mastra Studio local (http://localhost:4111)
 npm run build        # build de Mastra
+# Worker aislado Fase 1:
+cd workers/cloudflare-smoke
+npm run typecheck    # cf workers types && tsc
+npm run build        # cf build
+npm run dev          # cf dev local (http://localhost:5173)
 # Tests/evals se agregarán en fases posteriores (Vitest + @mastra/evals)
 ```
 
@@ -80,4 +86,4 @@ Verificados en el registry de la skill (2026-12-15) como `openrouter/openai/gpt-
 
 ## Próximo paso
 
-Esperar revisión/aprobación humana de `docs/DISCOVERY_PLAN.md` y del plan de Fase 1 antes de instalar dependencias, tocar código o desplegar en Cloudflare.
+Obtener autorización/login de Cloudflare para completar el paso 1.6 (deploy del Worker aislado `cloudflare-smoke` + D1 `cloudflare-smoke-db` y smoke remoto con secrets), midiendo CPU/startup reales y decidiendo si el plan gratuito es viable o se requiere otra opción autorizada. No iniciar Fase 2 hasta cerrar/decidir ese bloqueo. Ver `docs/HANDOFF.md` §5–6.
