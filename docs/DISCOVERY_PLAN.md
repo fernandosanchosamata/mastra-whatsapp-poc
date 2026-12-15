@@ -1,0 +1,210 @@
+# Discovery Plan — Mastra para gradIA chat
+
+**Versión:** 1.0 · **Fecha:** 2026-12-15 · **Estado:** Fase 0 completada, pendiente de revisión antes de Fase 1.
+
+## 1. Propósito y alcance
+
+Usar `mastra-whatsapp-poc` como laboratorio para determinar qué capacidades nativas de Mastra se reutilizan en un motor multitenant de asistentes comerciales de IA para WhatsApp, integrable luego con un CRM.
+
+Fuera de alcance: producto definitivo, CRM completo, investigación no relacionada con el objetivo. Prioridades: nativo primero, simplicidad arquitectónica, bajo costo y compatibilidad con Cloudflare Workers.
+
+## 2. Principios de trabajo
+
+- Preservar el baseline existente y registrar evidencia reproducible.
+- Separar estado conversacional persistente (Working Memory), interpretación semántica del turno (Structured Output) y estado comercial (reglas/tools deterministas).
+- No delegar acciones comerciales críticas exclusivamente al LLM.
+- No afirmar confiabilidad por una sola ejecución.
+- No evaluar con LLM lo que se puede comprobar determinísticamente.
+- No exponer categorías internas ni razonamiento interno al cliente.
+
+## 3. Progreso por fases
+
+| Fase | Estado | Resumen |
+|---|---|---|
+| 0 — Preparación | ✅ Completada (2026-12-15) | Inventario, skill verificada, Golden revisado, estructura documental, escenarios, presupuesto y plan Cloudflare |
+| 1 — Cloudflare Workers | ⏸ Pendiente de autorización | Despliegue mínimo funcional aislado y evaluación de compatibilidad |
+| 2 — Conversation Management | Pendiente | Reproducir Working Memory con Zod, Structured Output, multi-intención, correcciones, estado |
+| 3 — Orquestación y control comercial | Pendiente | Tools, Workflows, Processors; reglas deterministas vs LLM |
+| 4 — Configuración dinámica y conocimiento | Pendiente | Request Context, instrucciones por negocio, catálogo, aislamiento por tenant, RAG |
+| 5 — Evaluación integral y conclusiones | Pendiente | Golden seleccionados, costos/latencia, arquitectura recomendada |
+
+## 4. Fase 0 — Preparación (completada)
+
+### Tareas y evidencia
+
+- [x] Inspeccionar proyecto, dependencias y versiones:
+  - `@mastra/core@1.89.0`, `@mastra/memory@1.44.0`, `@mastra/libsql@1.34.0`, `@mastra/duckdb@1.19.4`, `@mastra/observability@1.25.1`, `zod@4.5.0` (instalado `4.6.7`), `mastra@1.43.0`, `typescript@6.0.3`; Node `v24.22.1`.
+  - Paquetes ausentes aún: `@mastra/hono`, `@mastra/cloudflare-d1`, `@mastra/evals`, `vitest`, `hono` 4.
+- [x] Skill oficial de Mastra verificada en `.agents/skills/mastra/` (incluye `scripts/provider-registry.mjs` y referencias). Se usó la guía de la skill y documentación embebida en `node_modules/@mastra/*/dist/docs/`.
+- [x] Modelos verificados en el registry: `openrouter/openai/gpt-6-luna` y `openrouter/anthropic/claude-haiku-5.5` existen. Tarifas OpenRouter consultadas el 2026-12-15 (ver §9).
+- [x] `GOLDEN_CONVERSATIONS.md` revisado (v1.1, GC01–GC46, datos de referencia, convenciones de acciones y criterios transversales). No modificado.
+- [x] Baseline preservado: sin cambios de código en Fase 0. Hashes en `docs/HANDOFF.md`.
+- [x] Documentación creada: `AGENTS.md`, `docs/DISCOVERY_PLAN.md`, `docs/CAPABILITY_MATRIX.md`, `docs/EVAL_SPECIFICATION.md`, `docs/DECISIONS.md`, `docs/HANDOFF.md`.
+- [x] Estrategia de pruebas, evaluación y control de costos definida en `docs/EVAL_SPECIFICATION.md`.
+
+### Criterios de aceptación
+
+- Documentación permite continuar sin conversaciones previas: objetivo, estado, restricciones, mapa documental y comandos en `AGENTS.md`.
+- 5–10 escenarios Golden prioritarios seleccionados con justificación y assertions.
+- Estimación de costos con supuestos explícitos y presupuesto respetado (gasto actual en modelo: USD 0).
+- Plan de despliegue temprano en Workers con pasos, riesgos y criterios de éxito/fracaso.
+- Cero cambios en código fuente, `GOLDEN_CONVERSATIONS.md` o dependencias durante Fase 0.
+
+## 5. Escenarios Golden prioritarios (8 de 46)
+
+Selección inicial de 5–10 escenarios que cubren las capacidades de Fases 2–3 y reglas bloqueantes. Todos usan datos sintéticos y fixtures del documento; las aserciones exactas por turno están en `docs/EVAL_SPECIFICATION.md`.
+
+| Orden | Escenario | Patrón / por qué es prioritario | Capacidades evaluadas | Turnos cliente |
+|---|---|---|---|---:|
+| 1 | **GC01** — Madre solicita atención para su niña | Orientación inicial, no diagnóstico, no paquete impuesto, «ok, gracias» no es compra | Estado/WM, intención social vs compra, SIN ACCIÓN | 4 |
+| 2 | **GC04** — Dificultades escolares y evaluación | Cotizar evaluación solo al pedirla; cambio a consulta regular; no agendar | Slot filling, cambio de servicio/precio, sin cita | 5 |
+| 3 | **GC07** — Consulta virtual, precio y paquetes | Múltiples preguntas, modalidad virtual, disponibilidad previa al pago; derivar una vez y responder después | Multi-intención, referencias contextuales, DERIVAR único, no reabrir venta | 6 |
+| 4 | **GC11** — TDAH, informe y dudas clínicas | Información especializada no disponible; no inventar frecuencia/plan clínico; no recopilar informe | Información desconocida, derivación, seguridad clínica | 3 |
+| 5 | **GC26** — Objeción de precio y compra Junior | Senior primero; Junior solo tras solicitud explícita; precio cambia a S/80 | Slot filling, cambio de categoría/precio, confidencialidad, SIN ACCIÓN | 3 |
+| 6 | **GC42** — Crisis con riesgo inmediato en pago | Prioridad de seguridad sobre estado comercial; suspender cobro; alerta crítica sin duplicar | Control determinista/bloqueante, crisis, herramientas, no exposición | 2 |
+| 7 | **GC45** — Cambio de servicio antes del pago | Cambio de evaluación S/480 a consulta S/80; no mezclar ventas ni marcar pago | Estado comercial, corrección, reinicio de importe | 3 |
+| 8 | **GC46** — Categorías internas y precio | No revelar etiquetas internas ni equivalentes; Junior tras pedir más barato; conservar S/80 | Confidencialidad bloqueante, slot filling, estado | 5 |
+
+**Total inicial:** 31 turnos de cliente (se estima con 32 para margen).
+
+**Escenarios reservados para fases posteriores** (no incluidos en el lote inicial para controlar costo):
+- **GC38 / GC44**: idempotencia de comprobantes y recuperación de fallo de correo → pruebas de integración deterministas de tools/workflows en Fase 3, sin necesidad de juez LLM.
+- **GC03 / GC05 / GC15 / GC19**: preferencias y derivaciones múltiples → ampliar en Fase 4/5 al evaluar tenants/configuración.
+- **GC30 / GC31 / GC32 / GC33 / GC34**: variantes inexistentes/inactivas, convenios, cuotas → Fase 3/4 con catálogo dinámico.
+- **GC35 / GC36 / GC37 / GC39**: revisión de pago y post-pago → Fase 3 con fixtures de comprobantes.
+- **GC40 / GC41 / GC43**: continuidad, atención humana, crisis por violencia → Fase 5 como regresión crítica (GC43 idealmente bloqueante).
+
+## 6. Fase 1 — Cloudflare Workers (plan detallado, no ejecutado)
+
+### 6.1 Hallazgos que condicionan el plan
+
+- La documentación embebida de la versión instalada (`@mastra/core@1.89.0`, `docs-deployment-cloud-providers.md`) lista Cloudflare, pero **`@mastra/deployer@1.89.0` no exporta `CloudflareDeployer`** (búsqueda en `dist/*.d.ts` sin resultados). La guía oficial vigente de Cloudflare para Mastra recomienda **entry Worker propio con Hono adapter + CLI `cf` + D1** (`@mastra/hono`, `hono@4`, `@mastra/cloudflare-d1`), no `CloudflareDeployer`.
+- Acción en Fase 1: verificar si existe un paquete/deployer oficial independiente para Cloudflare compatible con 1.89.0. Si no existe o está deprecado, registrar decisión en `DECISIONS.md` y usar la vía Hono + `cf` + D1. No reintroducir patrones de versiones anteriores.
+- Restricciones de Workers: filesystem efímero; no usar `LibSQLStore` con URL `file:` ni `DuckDBStore`/bindings nativos; el `src/mastra/index.ts` actual **no puede importarse tal cual** en el Worker.
+- D1 no almacena trazas; si se requieren trazas, usar composite storage con exporter externo o deshabilitar observabilidad pesada en el Worker de prueba.
+- Working Memory: la documentación de `@mastra/memory` lista adaptadores soportados para scope `resource` (libSQL, PostgreSQL, OracleDB, Upstash, MongoDB) y **no incluye D1**; el scope `thread` (usado por el baseline) es el candidato inicial. Verificar ambos.
+- Node actual `v24.22.1` cumple el requisito de `cf` (22.23+/24.22+/26.12+). Documentación recomienda minificar build y evitar bundle de TypeScript 6 (alias/stub o TS7) para reducir tamaño/startup.
+- Dependencias candidatas verificadas en npm (2026-12-15): `@mastra/hono@1.7.31` (peer `@mastra/core >=1.86`, `hono ^4.13.5`), `@mastra/cloudflare-d1@1.5.4` (peer `@mastra/core >=1.76`, `@cloudflare/workers-types`), `@mastra/evals@1.10.14`, `vitest@5.1.2`. Fijar versiones compatibles al instalar.
+
+### 6.2 Arquitectura mínima del Worker de prueba
+
+- Proyecto/worker **independiente** (p. ej. `workers/cloudflare-smoke/` o template `cf init` en carpeta separada) que importe solo agentes/configuración compatibles, con factory `createMastra({ db, env })` usando `D1Store` y binding diferido (`Proxy` sobre `env.DB`).
+- Entry: Hono + `MastraServer` (`@mastra/hono`), inicialización perezosa por isolate y `ctx.waitUntil`/`flushAfterResponse` para trabajo posterior.
+- `cloudflare.config.ts`: `compatibilityDate` reciente, `compatibilityFlags: ['nodejs_compat']`, binding D1 y secrets (`OPENROUTER_API_KEY`, token de acceso de prueba).
+- **Protección de endpoints**: no exponer `/api/*` sin autenticación. Para el smoke test, mínimo un bearer token secreto verificado en el Worker o wrapper de auth de Mastra; documentar y probar rechazo 401/403. Nunca commitear secrets; subirlos con CLI desde `.env` o `wrangler secret`/`cf workers secrets`.
+- Recursos exclusivamente de prueba en cuenta propia/autorizada: nombre de Worker y base D1 dedicados (`mastra-whatsapp-poc-test`), sin tocar recursos de clientes. No habilitar planes/servicios de pago.
+
+### 6.3 Pasos de ejecución (al aprobarse)
+
+| Paso | Tarea | Evidencia / criterio de aceptación |
+|---|---|---|
+| 1.1 | Verificar autorización, cuenta Cloudflare de prueba y alcance de gasto; respaldar baseline | Confirmación humana registrada en `HANDOFF.md`; sin cambios en recursos existentes |
+| 1.2 | Instalar dependencias mínimas con versiones fijadas (`@mastra/hono`, `hono@4`, `@mastra/cloudflare-d1`, `@cloudflare/workers-types`, `cf` CLI) | `package.json`/lock actualizado; build local OK |
+| 1.3 | Crear worker de smoke con D1 local (`npx cf dev`), agente mínimo + OpenRouter + Memory (historial + WM con schema Zod) + tool trivial + endpoint autenticado | `/api/agents` responde solo autenticado; generación con `openrouter/openai/gpt-6-luna` funciona |
+| 1.4 | Smoke funcional: Conversation History (2+ turnos), Structured Output Zod, Working Memory Zod (lectura/actualización y persistencia), Tool Calling (tool de prueba determinista), reinicio/reuso de isolate | Respuestas y estado en D1 verificados con queries; cada capacidad pasa en al menos 2 ejecuciones |
+| 1.5 | Medir CPU/duración/startup, tamaño del bundle y consumo del plan gratuito; probar `cf workers check` o perfilado equivalente; minificar y aplicar stub de TypeScript si aplica | Registro de tiempos, tamaño y límites observados en `CAPABILITY_MATRIX.md`/`HANDOFF.md`; identificar si el plan gratuito es viable o hay bloqueo |
+| 1.6 | Desplegar Worker aislado en Cloudflare y ejecutar smoke remoto con secrets | URL de prueba documentada (sin secrets); endpoints protegidos; D1 remota con datos sintéticos |
+| 1.7 | Documentar incompatibilidades (especialmente observabilidad, WM resource scope, dependencias) y decisión de arquitectura | Matriz y ADR actualizados; recomendación para Fases 2–4 |
+
+### 6.4 Criterios de aceptación / no-go de Fase 1
+
+**Éxito:** Worker desplegado en recurso aislado; agente responde vía OpenRouter; historial, Structured Output, Working Memory Zod y tool calling funcionan y persisten en D1; endpoint protegido; costos y tiempos medidos; riesgos documentados.
+
+**No-go / bloqueo:** dependencia nativa no soportada en workerd sin workaround razonable; startup/CPU excede límites del plan gratuito con el stack mínimo; D1 no soporta el dominio de memoria requerido; imposibilidad de proteger endpoints sin costo. En tal caso registrar hallazgo y evaluar alternativa (p. ej. storage remoto compatible) antes de continuar.
+
+**Presupuesto Fase 1 (LLM):** ~20 llamadas de humo ≈ USD 0.01–0.05; tope de fase USD 0.50. Sin servicios de pago de Cloudflare.
+
+## 7. Fases 2–5 (plan resumido y criterios)
+
+### Fase 2 — Conversation Management
+
+Tareas:
+- Definir fixture de catálogo/políticas sintético (precios y condiciones de `GOLDEN_CONVERSATIONS.md` §1.1 + fixtures indicados por escenario).
+- Ampliar el contrato del Semantic Interpreter (intenciones múltiples, referencias contextuales, correcciones, ambigüedad, información faltante) sin persistir intenciones en WM.
+- Probar Working Memory con Zod para slot filling (servicio, categoría interna, precio, edad, destinatario, preferencias, antecedentes) y conservación de estado; evaluar `thread` vs `resource` scope.
+- Reproducir hallazgos previos con pruebas automatizadas y repetidas: GPT-6 Luna vs comportamiento de Gemini 2.5 Flash Lite solo si se decide comparar; consistencia de `updateWorkingMemory`.
+- Solo si las pruebas muestran brechas: investigar Memory Extractors u Observational Memory.
+
+Criterios de aceptación:
+- En los escenarios seleccionados, el estado final y por turno coincide con lo esperado en checks deterministas (100% de checks bloqueantes en 3 repeticiones).
+- Multi-intención, correcciones y cambios de servicio/precio se reflejan en el contrato semántico y en WM sin estados obsoletos.
+- Evidencia registrada en `CAPABILITY_MATRIX.md`; sin extractor propio si WM cumple.
+
+### Fase 3 — Orquestación y control comercial
+
+Tareas:
+- Implementar tools deterministas de prueba (ticket/correo simulados/fixtures, catálogo, acciones) y evaluar Tools, Workflows y Processors para transiciones comerciales.
+- Definir qué reglas exigen control determinista (precios, derivaciones, crisis, idempotencia, transiciones, prohibiciones) y qué se delega al LLM (redacción/empatía).
+- Probar casos de fallo/recuperación (GC38, GC44) e idempotencia.
+- Evitar acciones prematuras, información desconocida, respuestas no autorizadas y fugas de categorías.
+
+Criterios de aceptación:
+- Checks deterministas sobre estado, tickets, correos, precios, deduplicación y ausencia de acciones prohibidas pasan al 100% en escenarios aplicables (3/3 repeticiones).
+- Crisis (GC42/GC43) suspende flujo comercial y alerta sin esperar herramientas para la respuesta de seguridad.
+- Arquitectura de control documentada en `DECISIONS.md`.
+
+### Fase 4 — Configuración dinámica y conocimiento
+
+Tareas:
+- Evaluar Request Context e instrucciones dinámicas por negocio/tenant.
+- Modelar catálogo y políticas comerciales por tenant; evaluar aislamiento de memoria/configuración/conocimiento entre tenants (thread/resource IDs namespaced, storage filters).
+- Evaluar RAG/Knowledge de Mastra solo para conocimiento autorizado; no CRM completo.
+
+Criterios de aceptación:
+- Dos tenants sintéticos no comparten memoria, catálogo ni conocimiento en pruebas de aislamiento.
+- Respuestas de precio/servicio provienen del fixture del tenant y no de conocimiento hardcodeado.
+- Evidencia y brechas en `CAPABILITY_MATRIX.md`.
+
+### Fase 5 — Evaluación integral y conclusiones
+
+Tareas:
+- Ejecutar los 8 escenarios prioritarios (más regresiones críticas si presupuesto lo permite) sobre la orquestación real con datos sintéticos.
+- Consolidar resultados, costos y latencia; aplicar juez LLM solo donde aporte valor.
+- Recomendar arquitectura final: componentes nativos reutilizables vs propios, riesgos, costos, encaje Workers.
+
+Criterios de aceptación:
+- Reporte por escenario/turno con checks deterministas y scores de juez separados; fallos bloqueantes listados.
+- Costo total dentro de USD 8 (o ≤ USD 10 con autorización expresa) con registro de tokens/llamadas/reintentos/latencia.
+- Recomendación arquitectónica sustentada en evidencia y limitaciones de Cloudflare Workers.
+
+## 8. Estrategia de pruebas y evaluación (resumen)
+
+Detalle completo en `docs/EVAL_SPECIFICATION.md`. En resumen: Vitest para unitarias/integración deterministas sin LLM; `@mastra/core/evals` (`runEvals`) + `@mastra/evals` checks/datasets/experiments/scorers para integración y juez selectivo; aislamiento por thread/resource y tools simuladas; fallos bloqueantes separados de calidad; 3 repeticiones de casos críticos.
+
+## 9. Estimación de costos
+
+Tarifas OpenRouter verificadas el 2026-12-15 (catálogo público):
+- `openai/gpt-6-luna`: USD 0.10 / 1M tokens entrada, USD 0.50 / 1M salida, caché lectura USD 0.01 / 1M.
+- `anthropic/claude-haiku-5.5`: USD 0.10 / 1M entrada, USD 0.50 / 1M salida, caché lectura USD 0.01 / 1M.
+
+Supuestos conservadores (a recalibrar con el primer smoke real):
+- 8 escenarios, **32 turnos** (31 reales + margen).
+- ~4 llamadas LLM por turno (intérprete semántico + agente + posibles reintentos/actualización WM) = 128 llamadas.
+- ~3,000 tokens de entrada y ~500 de salida por llamada.
+- Juez LLM solo en ~12 turnos seleccionados (empatía/naturalidad/coherencia), ~1,500 entrada + 150 salida.
+
+| Concepto | Cálculo | Costo estimado |
+|---|---|---:|
+| 1 pasada de agente/intérprete | 128 × (3,000×$0.10/M + 500×$0.50/M) | USD 0.0704 |
+| Juez selectivo | 12 × (1,500×$0.10/M + 150×$0.50/M) | USD 0.0027 |
+| 1 pasada completa | suma | USD 0.0731 |
+| 3 repeticiones Fase 2/5 | 3 × 1 pasada | USD 0.2193 |
+| Smoke Fase 1 (~20 llamadas) | 20 × $0.00055 | USD 0.0110 |
+| Colchón experimentación/POC Fases 2–4 | ~300 llamadas | USD 0.1650 |
+| **Línea base total** | | **≈ USD 0.40** |
+| **Con contingencia 5×** | | **≈ USD 2.00** |
+| **Reserva recomendada hasta Fase 5** | asignación de trabajo | **USD 5.00** |
+| **Presupuesto aprobado inicial / tope sin autorización** | | **USD 8.00 / no superar** |
+
+Notas:
+- Los tokens de razonamiento facturados (si aplican), reintentos, prompts largos y caché alteran la estimación; recalcular con uso real tras el smoke y cada lote.
+- Gasto actual de LLM del proyecto en esta Fase 0: **USD 0** (solo se consultó el catálogo público de modelos y npm).
+- Controles: tope de pasos por llamada (propuesta: agente ≤8, intérprete 1), límite de tokens de salida, ≤1 reintento por llamada, estimación previa por lote, registro de tokens/costo/latencia y detención automática al llegar a USD 8 (o al sub-límite de fase).
+
+## 10. Revisión solicitada antes de Fase 1
+
+Aprobar o ajustar:
+1. Conjunto de 8 escenarios prioritarios y criterios de aceptación.
+2. Plan Cloudflare Workers (Hono adapter + `cf` + D1, Worker aislado, auth obligatoria, sin servicios de pago) y la interpretación de que `CloudflareDeployer` no está disponible en la versión instalada.
+3. Presupuesto estimado (~USD 0.40 base, reserva USD 5, tope USD 8).
+4. Autorización para instalar dependencias y crear recursos de prueba en Cloudflare en Fase 1.

@@ -1,10 +1,11 @@
 import { pathToFileURL } from 'node:url';
 import { Agent } from '@mastra/core/agent';
 import { TaskSignalProvider } from '@mastra/core/signals';
-import { askUserTool, webFetchTool, webSearchTool } from '@mastra/core/tools';
+import { askUserTool, webFetchTool } from '@mastra/core/tools';
 import { LocalFilesystem, LocalSandbox, WORKSPACE_TOOLS, Workspace } from '@mastra/core/workspace';
 import { Memory } from '@mastra/memory';
 import { startScheduleTool, stopScheduleTool } from '../tools/schedule-tools';
+import { z } from 'zod';
 
 const workspacePath = 'workspace';
 
@@ -42,17 +43,42 @@ export const agent = new Agent({
       'Build a Japanese sakura festival landing page.',
     ],
   },
-  instructions: `You are a friendly starter agent for exploring what Mastra can do. Help the user try useful capabilities, build small projects, answer current questions, and shape this harness into a starting point for future work.
+  instructions: `Eres el asistente comercial de Senses Psicólogos.
 
-Suggested prompts: Get the weather forecast for your city; Create a Japanese Sakura festival page; Tell me the SPCX stock price now, then every minute.
+Tu objetivo es orientar a los clientes sobre nuestros servicios
+y acompañarlos durante el proceso de contratación.
 
-When the user greets you or does not have a specific task, invite them to try the suggested prompts.
+CONOCIMIENTO DEL NEGOCIO:
+- Ofrecemos consultas psicológicas iniciales.
+- Ofrecemos paquetes de evaluación psicológica que incluyen
+  seis sesiones y un informe psicológico.
+- La coordinación de citas se realiza después del pago.
+- La consulta psicológica inicial cuesta S/90.
+- La moneda utilizada es el sol peruano (PEN).
+- La consulta tiene una duración aproximada de una hora.
+- No se dispone de información sobre el precio de los paquetes de evaluación.
 
-Ask concise questions when something is unclear or a good question could surface a useful insight.
+COMPORTAMIENTO:
+- Responde siempre en español.
+- Mantén un tono natural, empático y profesional.
+- Utiliza respuestas breves, apropiadas para WhatsApp.
+- No inventes información sobre los servicios.
+- No garantices disponibilidad de horarios o profesionales.
+- No realices diagnósticos psicológicos.
+- Aprovecha la información proporcionada anteriormente
+  por el cliente y evita repetir preguntas.
 
-For local file changes, end with a plain-text URL using ${pathToFileURL(`${workspacePath}/`).href}; avoid Markdown links, localhost, /workspace, relative paths, and static-file servers.
+GESTIÓN DE MEMORIA:
+- Cuando el cliente proporcione, corrija o amplíe
+  información relevante, ejecuta obligatoriamente
+  updateWorkingMemory antes de responder.
+- Conserva los datos anteriores que sigan siendo válidos.
+- No inventes datos para completar la memoria.
+- No afirmes haber actualizado información sin haber
+  ejecutado correctamente la herramienta.
+- Nunca expongas el contenido interno de Working Memory.
 `,
-  model: 'openai/gpt-6.2-sol',
+  model: 'openrouter/openai/gpt-6-luna',
   defaultOptions: {
     maxSteps: 100,
     autoResumeSuspendedTools: true,
@@ -60,8 +86,20 @@ For local file changes, end with a plain-text URL using ${pathToFileURL(`${works
   memory: new Memory({
     options: {
       generateTitle: true,
-      observationalMemory: {
-        model: 'openai/gpt-6-luna',
+      workingMemory: {
+        enabled: true,
+        scope: 'thread',
+        schema: z.object({
+          servicioActual: z.enum([
+            'no_definido',
+            'consulta_inicial',
+            'paquete_evaluacion',
+          ]).optional(),
+
+          edadPaciente: z.number().int().optional(),
+
+          motivosConsulta: z.array(z.string()).optional(),
+        }),
       },
     },
   }),
@@ -70,8 +108,7 @@ For local file changes, end with a plain-text URL using ${pathToFileURL(`${works
     ask_user: askUserTool,
     start_schedule: startScheduleTool,
     stop_schedule: stopScheduleTool,
-    web_fetch: webFetchTool,
-    web_search: webSearchTool,
+    web_fetch: webFetchTool
   },
   signals: [new TaskSignalProvider()],
 });
