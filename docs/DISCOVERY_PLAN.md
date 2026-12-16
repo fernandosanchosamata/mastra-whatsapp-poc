@@ -149,7 +149,7 @@ Criterios de aceptación:
 
 ### Fase 3 — Orquestación y control comercial
 
-**Estado (2026-12-16): en curso en local (autorizado por el usuario: «cierra Fase 2 y entra a Fase 3»).**
+**Estado (2026-12-16): COMPLETADA en local (autorizado por el usuario: «cierra Fase 2 y entra a Fase 3»).**
 - [x] Núcleo determinista de control comercial (`src/phase3/control-plane.ts`): estado por tenant/thread (selección, estado de pago, crisis), tickets, correos simulados, comprobantes y deduplicación por claves de idempotencia; snapshots para recuperación durable simulada.
 - [x] Tools nativas de Mastra (`createTool`) en `src/phase3/tools.ts`: `requestDerivation`, `submitPaymentReceipt`, `activateCrisisProtocol`, `getRequestStatus`, con `requestContext` (tenant/thread) y `outputValidation: 'warn'` en tools con efectos.
 - [x] Workflows nativos de Mastra (`createWorkflow`/`createStep`) en `src/phase3/workflows.ts` para derivación, reintento de notificaciones, crisis y revisión de comprobante.
@@ -158,8 +158,7 @@ Criterios de aceptación:
 - [x] Evidencia determinista: **9 archivos / 87 tests en verde** (`npm test`, ~5.7 s; 2 archivos live omitidos): Fase 2 (53) + Fase 3 (34: control-plane 18 con 3 repeticiones, workflows 12 con 3 repeticiones, tools 4), `npx tsc --noEmit` OK.
 - [x] Evidencia viva Fase 3: **3/3 pasadas limpias** (`run-1797453380297`, `run-1797453460417`, `run-1797453540505`), 18 llamadas/pasada (9 semánticas + 9 comerciales), 54 llamadas finales, 314,405 entrada (277,760 caché)/11,516 salida ≈ **USD 0.0122** con caché (USD 0.0372 conservador). En las 3 pasadas: GC12 registra 1 ticket y 1 correo aunque se repita; GC38 1 comprobante/ticket/correo con duplicado; GC42/GC43 1 ticket crítico/correo; GC44 ticket con correo fallido y tras reintento `getRequestStatus` refleja `sent/2` sin duplicar ticket.
 - [x] Costo Fase 3 live acumulado (9 corridas con reporte, 80 llamadas, 481,586 tokens): ≈ USD 0.0215 con caché / USD 0.0563 conservador. Acumulado proyecto: ≈ **USD 0.727** con caché / ≈ USD 1.459 conservador (muy por debajo del tope USD 8).
-- [ ] Integrar el control plane con almacenamiento durable real del CRM/D1 y aislamiento multitenant (Fase 4), y ampliar escenarios de fallo/recuperación si se autoriza.
-- [ ] Evaluar Processors nativos solo si aparece una brecha de filtrado/transformación evidenciada (no fueron necesarios hasta ahora).
+- [x] Criterios de aceptación de Fase 3 cumplidos en local: checks deterministas 3/3, crisis con respuesta de seguridad independiente de herramientas, arquitectura en `DECISIONS.md` ADR-014. Procesadores nativos revisados; no se requirió Processor para el control comercial.
 
 Tareas:
 - Implementar tools deterministas de prueba (ticket/correo simulados/fixtures, catálogo, acciones) y evaluar Tools, Workflows y Processors para transiciones comerciales.
@@ -173,6 +172,18 @@ Criterios de aceptación:
 - Arquitectura de control documentada en `DECISIONS.md`.
 
 ### Fase 4 — Configuración dinámica y conocimiento
+
+**Estado (2026-12-16): COMPLETADA en local (autorizada por el usuario: «realiza la fase 4 como se planteó al inicio»).**
+- [x] Ficha/configuración por tenant (`src/phase4/tenants.ts`) con dos tenants sintéticos: `tenant-senses-test` (Senses: consulta S/90, orientación S/350, Calle Yapura 212/Zamácola, 60 min) y `tenant-demo-b` (Demo B: consulta S/120, orientación S/300, lenguaje S/650/40 min, Av. Los Prueba 456/Lima, 50 min, informe psicológico inactivo) cada uno con catálogo, dirección, duración, políticas públicas y páginas de conocimiento autorizado.
+- [x] RequestContext nativo (`@mastra/core/request-context`): instrucciones dinámicas por tenant en los agentes Fase 4 (`instructions: ({ requestContext }) => ...`), resolución fail-closed sin `tenantId`/tenant desconocido; tools Fase 3 exigen `tenantId`+`threadId` en el contexto.
+- [x] Catálogo/políticas/precios/duración/dirección inyectados desde la ficha del tenant en el prompt (`buildCommercialInstructions` en Fase 2 parametrizado, default preservado); se eliminaron valores de precio/duración hardcodeados en la plantilla de instrucciones.
+- [x] Aislamiento de memoria/control: IDs namespaced por tenant (`tenantMemoryIds`), Working Memory separada aunque dos negocios usen el mismo `threadId`/`resourceId` externo; `ControlPlane` aislado por `(tenantId, threadId)` (tickets/correos/comprobantes no se mezclan).
+- [x] RAG/Knowledge nativo de Mastra (`@mastra/core/knowledge@1.89.0`, alpha) en `src/phase4/knowledge.ts`: scope `tenant:$tenantId`, regla `self: viewer`, tools de solo lectura, siembra host-only con `upsertPage`; aislamiento verificado (búsqueda/lectura cruzada vacía/not found) y uso real por el agente (`knowledge_search`+`knowledge_read`) con 24 h vs 72 h según tenant.
+- [x] Guard determinista de referencias internas (`findInternalReferenceLeaks`) para impedir scopes/rutas/IDs de tenant en texto visible; hallazgo corregido tras la primera pasada viva (Knowledge devolvía enlace markdown a `tenant:...#politicas/...`) y verificado 0 fugas en las 3 pasadas finales.
+- [x] Evidencia determinista: **10 archivos / 98 tests en verde** (`npm test`, ~6.2 s; 3 archivos live omitidos): Fase 2 (53) + Fase 3 (34) + Fase 4 (11: configuración/RequestContext 2 + aislamiento 9 = 3 casos × 3 repeticiones), `npx tsc --noEmit` OK.
+- [x] Evidencia viva Fase 4: **3/3 pasadas limpias** (`run-1797455339811`, `run-1797455397584`, `run-1797455452562`), 6 turnos/pasada (12 llamadas), 47–52 s wall; dos tenants con el MISMO `threadId`/`resourceId` externo: A responde S/90/una hora/Yapura y 24 h; B responde S/120/50 min/Av. Los Prueba/Lima y 72 h; vocacional A S/350 vs B S/300; WM separada (90 vs 120; threadId sin namespace vacío); `knowledge_search`+`knowledge_read` invocados en ambos tenants; 18/18 Structured Output strict; 0 fugas en 18 respuestas.
+- [x] Costos Fase 4 live: 3 pasadas finales (36 llamadas): 448,774 entrada (382,620 caché), 5,782 salida ≈ USD 0.0133 con caché (USD 0.0478 conservador). Total Fase 4 live acumulado (9 corridas con reporte, 100 llamadas, 1,250,231 tokens): ≈ USD 0.0327 con caché / USD 0.1313 conservador. Acumulado proyecto: ≈ **USD 0.759 con caché / ≈ USD 1.591 conservador** (tope USD 8).
+- [ ] Brechas documentadas para Fase 5/decisión: Knowledge es alpha y aquí usa keyword search con `LibSQLStore` local (sin embeddings/vector ni prueba Workers/D1); el control plane sigue con snapshot/transporte simulado local (falta adapter durable real CRM/D1); la resolución de tenant debe venir de middleware/autenticación del servidor en producción (hoy la aporta el `requestContext` del harness, fail-closed).
 
 Tareas:
 - Evaluar Request Context e instrucciones dinámicas por negocio/tenant.

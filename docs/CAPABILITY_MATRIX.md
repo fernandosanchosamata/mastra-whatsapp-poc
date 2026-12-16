@@ -196,3 +196,31 @@ Tarifas OpenRouter reverificadas el 2026-12-16 (`GET /api/v1/models`): `openai/g
 | **Total Fase 3 live acumulado (9 corridas, 80 llamadas)** | **461,157** | **387,498** | **20,429** | **481,586** | **≈ USD 0.0215** | **≈ USD 0.0563** |
 
 Costos calculados con `input` a 0.10/M, `cachedInputTokens` a 0.01/M y `output` a 0.50/M. El juez LLM no se usó. Acumulado del proyecto: Fase 1 ≈ USD 0.0020 + Fase 2 ≈ USD 0.7033 + Fase 3 ≈ USD 0.0215 ≈ **USD 0.727 con caché** (≈ USD 1.459 conservador), muy por debajo del tope global USD 8. Detalle de arquitectura en `DECISIONS.md` ADR-014 y `HANDOFF.md` §6.1.
+
+
+## 7. Evidencia Fase 4 — Configuración dinámica y conocimiento (2026-12-16)
+
+Entorno: Node `v24.22.1`, `vitest@5.1.2`; baseline sin cambios (hashes verificados). `npx tsc --noEmit` OK.
+
+| Capacidad / regla | Evidencia | Resultado |
+|---|---|---|
+| Configuración por tenant | `src/phase4/tenants.ts`: dos tenants sintéticos con catálogo/precios/duración/dirección/políticas/páginas de conocimiento propios; validación fail-closed de tenant desconocido | ✅ |
+| RequestContext nativo + instrucciones dinámicas | `Agent.instructions: ({ requestContext }) => ...` en `src/phase4/agents.ts`; resuelve `tenantId` del `RequestContext` y falla sin él; `resolvePhase4CommercialInstructions` cambia prompt/precios/duración/dirección entre A y B | ✅ (determinista + vivo) |
+| Precios/servicios desde el fixture del tenant | `buildCommercialInstructions(options)` parametrizado por catálogo/negocio/duración/reglas; sin precios hardcodeados de un tenant en la plantilla; A consulta S/90 y orientación S/350; B consulta S/120, lenguaje S/650/40 min, orientación S/300, informe inactivo omitido y cotización rechazada | ✅ |
+| Aislamiento de Working Memory | `tenantMemoryIds` namespaced (`tenant:<id>:thread:...`/`resource:...`); mismo `threadId`/`resourceId` externo en A y B mantiene WM separada (90 vs 120); threadId sin namespace no lee WM (3 repeticiones + vivo) | ✅ |
+| Aislamiento de configuración/control comercial | `ControlPlane` aislado por `(tenantId, threadId)`: selección/caso/tickets/correos separados con el mismo threadId externo; tools exigen `tenantId`+`threadId` en contexto (3 repeticiones) | ✅ |
+| Knowledge/RAG nativo de Mastra (alpha) | `@mastra/core/knowledge@1.89.0` + `LibSQLStore` local: scope `tenant:$tenantId`, regla `self: viewer`, tools solo lectura, siembra host-only `upsertPage`; búsqueda/lectura cruzada vacía/not found; agente vivo invocó `knowledge_search`+`knowledge_read` y respondió 24 h (A) vs 72 h (B) (3 repeticiones + vivo) | ✅ (alpha, keyword-only) |
+| Guard de referencias internas | `findInternalReferenceLeaks` detecta scopes/rutas/IDs de tenant; tras primera pasada viva que citó un enlace Knowledge, se añadió regla de prompt + guard + assert: 0 fugas en 18 respuestas finales | ✅ |
+| Suite determinista | **10 archivos / 98 tests, 0 fallos** (`npm test`, ~6.2 s; 3 archivos/3 tests live omitidos sin flags). Fase 4: 11 tests (2 configuración/RequestContext + 9 aislamiento = 3 casos × 3 repeticiones) | ✅ |
+| Prueba viva Fase 4 | `tests/phase4/live/phase4-live.test.ts` (gated `PHASE4_LIVE=1`, `npm run test:phase4:live`): **3/3 pasadas limpias** (`run-1797455339811`, `run-1797455397584`, `run-1797455452562`), 6 turnos y 12 llamadas por pasada (36 totales), 47–52 s wall, 18/18 Structured Output strict, 0 fugas | ✅ |
+| Brechas / límites | Knowledge es alpha y usa keyword search con `LibSQLStore` local (sin embeddings/vector; sin verificación en Workers/D1); control plane con snapshot/transporte simulado (falta adapter durable real CRM/D1); `tenantId` debe venir de middleware/autenticación del servidor en producción; solo datos sintéticos | ⚠️ documentado para Fase 5 |
+
+Tarifas OpenRouter reverificadas el 2026-12-16 (`GET /api/v1/models`): `openai/gpt-6-luna` prompt USD 0.10/M, completion USD 0.50/M, lectura de caché USD 0.01/M.
+
+| Consumo | Entrada | Caché leída | Salida | Total tokens | Costo estimado (caché) | Costo conservador (sin descuento) |
+|---|---:|---:|---:|---:|---:|---:|
+| **3 pasadas finales Fase 4 (2 tenants, 6 turnos, 36 llamadas)** | **448,774** | **382,620** | **5,782** | **454,556** | **≈ USD 0.0133** | **USD 0.0478** |
+| Corridas diagnósticas Fase 4 (6 corridas con reporte, 64 llamadas) | 785,693 | 713,210 | 9,982 | 795,675 | ≈ USD 0.0194 | ≈ USD 0.0836 |
+| **Total Fase 4 live acumulado (9 corridas, 100 llamadas)** | **1,234,467** | **1,095,830** | **15,764** | **1,250,231** | **≈ USD 0.0327** | **≈ USD 0.1313** |
+
+Costos calculados con `input` a 0.10/M, `cachedInputTokens` a 0.01/M y `output` a 0.50/M. El juez LLM no se usó. Acumulado del proyecto: Fase 1 ≈ USD 0.0020 + Fase 2 ≈ USD 0.7033 + Fase 3 ≈ USD 0.0215 + Fase 4 ≈ USD 0.0327 ≈ **USD 0.759 con caché** (≈ USD 1.591 conservador), muy por debajo del tope global USD 8. Detalle de arquitectura en `DECISIONS.md` ADR-015 y `HANDOFF.md` §6.2.

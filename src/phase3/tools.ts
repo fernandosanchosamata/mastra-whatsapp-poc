@@ -15,11 +15,14 @@ interface ToolContextLike {
 
 function resolveScope(
   context: unknown,
-  defaultTenantId: string,
+  defaultTenantId?: string,
 ): { tenantId: string; threadId: string } {
   const requestContext = (context as ToolContextLike | undefined)?.requestContext;
   const tenantId = (requestContext?.get?.('tenantId') as string | undefined) ?? defaultTenantId;
   const threadId = requestContext?.get?.('threadId') as string | undefined;
+  if (!tenantId) {
+    throw new Error('Falta tenantId en requestContext para ejecutar la acción comercial');
+  }
   if (!threadId) {
     throw new Error('Falta threadId en requestContext para ejecutar la acción comercial');
   }
@@ -42,7 +45,7 @@ export interface Phase3ToolsOptions {
  */
 export function createPhase3Tools(options: Phase3ToolsOptions) {
   const { controlPlane, transport } = options;
-  const defaultTenantId = options.tenantId ?? 'tenant-senses-test';
+  const defaultTenantId = options.tenantId;
 
   const requestDerivationTool = createTool({
     id: 'request-derivation',

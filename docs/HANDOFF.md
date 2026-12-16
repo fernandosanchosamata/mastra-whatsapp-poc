@@ -1,11 +1,11 @@
 # Handoff — mastra-whatsapp-poc
 
-**Fecha:** 2026-12-16 · **Fase actual:** Fase 2 CERRADA en local; **Fase 3 en curso en local** (autorizada por el usuario: «cierra Fase 2 y entra a Fase 3») · **Siguiente:** integrar el control plane con almacenamiento durable real/D1 y avanzar Fase 4 (multitenant/configuración dinámica). Gemini descartado por el usuario (2026-12-16).
+**Fecha:** 2026-12-16 · **Fase actual:** Fases 2, 3 y **4 COMPLETADAS en local** (Fase 4 autorizada por el usuario: «realiza la fase 4 como se planteó al inicio») · **Siguiente:** Fase 5 — evaluación integral y conclusiones (pendiente de autorización). Gemini descartado por el usuario (2026-12-16).
 
 ## 1. Estado actual
 
 - Repositorio remoto GitHub (privado): `https://github.com/fernandosanchosamata/mastra-whatsapp-poc` — rama única `main`.
-- **Fase 0** cerrada y publicada (`71870e6`). **Fase 1** implementada, verificada local y remotamente y limpiada (commits `4e880ac`, `c0dd0ed`, `c7bf7cd`). **Fase 2 CERRADA** en local (2026-12-16; núcleo determinista + agentes locales + prueba viva 18 escenarios 3/3, commit `abc21d1`). **Fase 3 en curso** en local (control plane determinista + tools/workflows Mastra + prueba viva 3/3; este commit).
+- **Fase 0** cerrada y publicada (`71870e6`). **Fase 1** implementada, verificada local y remotamente y limpiada (commits `4e880ac`, `c0dd0ed`, `c7bf7cd`). **Fase 2 CERRADA** en local (2026-12-16; commit `abc21d1`). **Fase 3 COMPLETADA** en local (commit `d454ede`). **Fase 4 COMPLETADA en local** (configuración dinámica por tenant + RequestContext + Knowledge nativo aislado; este commit). **Fase 5 pendiente** de autorización.
 - **Worker desplegado:** `cloudflare-smoke` en `https://cloudflare-smoke.fernandosanchosamata.workers.dev`, con D1 dedicada `cloudflare-smoke-db` (UUID `11124ca5-c7af-4d05-9beb-10b0a17fbf25`). Secretos `OPENROUTER_API_KEY` y `SMOKE_AUTH_TOKEN` cargados con `cf deploy --secrets-file .dev.vars` (valores nunca impresos ni commiteados).
 - **Cuenta Cloudflare:** login OAuth autorizado por el usuario en su cuenta propia. Se crearon **solo recursos nuevos dedicados**. No se modificaron los Workers existentes (`sensespsicologos`, `wa-sensespsicologos`, `wa-eraldo`, `saas-asistente-pilot`) ni las D1 existentes (`senses_bot_db`, `horizontes_bot_db`, `saas_asistente_pilot`). No se habilitaron servicios pagos.
 - **Limpieza remota (2026-12-16):** con confirmación del usuario se eliminaron `cloudflare-smoke` y `cloudflare-smoke-db`. Verificado con `cf workers list` / `cf d1 list`: solo quedan los recursos preexistentes intactos. El código del Worker permanece en `workers/cloudflare-smoke/` como evidencia local (no desplegado).
@@ -136,6 +136,37 @@ Costos Fase 3 live (tarifas 0.10/0.50/0.01 USD/M):
 - Total Fase 3 live acumulado (9 corridas con reporte, 80 llamadas, 481,586 tokens): **≈ USD 0.0215 con caché / ≈ USD 0.0563 conservador.**
 - Acumulado proyecto (Fase 1 ≈ 0.0020 + Fase 2 ≈ 0.7033 + Fase 3 ≈ 0.0215): **≈ USD 0.727 con caché / ≈ USD 1.459 conservador**, muy por debajo del tope USD 8.
 
+## 6.2 Fase 4 completada — Configuración dinámica y conocimiento (2026-12-16)
+
+Autorización humana recibida para realizar Fase 4 como se planteó al inicio. Módulo nuevo `src/phase4/` + parámetros por tenant en el constructor de prompts de Fase 2 (default preservado):
+
+| Archivo | Contenido |
+|---|---|
+| `src/phase4/tenants.ts` | Modelo `TenantConfig` + dos tenants sintéticos (`tenant-senses-test`, `tenant-demo-b`): catálogo/precios, dirección, duración, políticas públicas y páginas de conocimiento; `getTenantCommercialInstructions`, `tenantMemoryIds`, `tenantScope`, validación fail-closed de tenant desconocido |
+| `src/phase4/knowledge.ts` | Knowledge nativo de Mastra (`@mastra/core/knowledge`, alpha) con `LibSQLStore` local: scope `tenant:$tenantId` (`self: viewer`), tools read-only, siembra host-only con `upsertPage` |
+| `src/phase4/agents.ts` | Agentes Fase 4: instrucciones dinámicas por `RequestContext` (`instructions: ({ requestContext }) => ...`), Memory/WM de Fase 2 con IDs namespaced, tools Fase 3 con tenant/thread del contexto, Knowledge adjunto |
+| `src/phase4/guards.ts` | `findInternalReferenceLeaks` (scopes/rutas/IDs internos de Knowledge/tenant en texto visible) |
+| `src/phase4/index.ts` | Barrel del módulo |
+| `tests/phase4/tenant-isolation.test.ts` | 11 tests deterministas: configuración/precios/prompt por tenant y RequestContext fail-closed (2); aislamiento de WM, control comercial y Knowledge nativo (9 = 3 casos × 3 repeticiones) |
+| `tests/phase4/live/phase4-live.test.ts` | Prueba viva gated `PHASE4_LIVE=1` (`npm run test:phase4:live`): mismo `threadId`/`resourceId` externo para ambos tenants, 6 turnos/pasada; reporte incremental en `.phase4/` |
+| `src/phase2/agents.ts` / `fixtures/catalog.ts` | `buildCommercialInstructions(options)` parametrizado (tenant, catálogo, negocio, duración, reglas extra) y `getPublicBusinessSummary(info)`; `COMMERCIAL_INSTRUCTIONS` default equivalente al prompt anterior |
+| `src/phase3/tools.ts` | `resolveScope` fail-closed: exige `tenantId` y `threadId` en `requestContext` salvo tenant por defecto explícito del caller |
+| `package.json` / `.gitignore` | Script `test:phase4:live`; `.phase4/` ignorado |
+
+Evidencia determinista: `npm test` → **10 archivos / 98 tests passed / 0 fail (~6.2 s; 3 archivos live omitidos)**, `npx tsc --noEmit` OK. Sin costo. Incluye aislamiento 3/3 de Working Memory, configuración/control comercial y Knowledge nativo.
+
+Evidencia live (`$env:PHASE4_LIVE='1'; npm run test:phase4:live`, `openrouter/openai/gpt-6-luna`):
+- **3/3 pasadas limpias**: `run-1797455339811`, `run-1797455397584`, `run-1797455452562`; 6 turnos/pasada, 12 llamadas/pasada (36 finales), 47–52 s wall. Structured Output strict 18/18.
+- Ambos tenants usaron el MISMO `threadId`/`resourceId` externo: los IDs namespaced de WM son distintos y el threadId sin namespace no tiene WM. A: consulta S/90, ~una hora, Calle Yapura 212/Zamácola/Arequipa; orientación S/350. B: consulta S/120, ~50 minutos, Av. Los Prueba 456/Distrito Demo/Lima; orientación S/300. WM final A `precioAcordado:90` y B `120` (no se pisan).
+- Conocimiento autorizado: ambos turnos de política invocaron `knowledge_search` y `knowledge_read`; A respondió 24 horas y B 72 horas, sin mezclar páginas. Búsqueda/lectura cruzada determinista: resultados vacíos/not found.
+- **0 fugas** de categorías internas ni referencias internas de Knowledge/tenant en 18 respuestas. Hallazgo corregido: en la primera pasada Knowledge citó un enlace markdown con `tenant:...#politicas/reprogramacion`; se añadió regla de prompt + guard `findInternalReferenceLeaks` + assert vivo, y las 3 pasadas finales quedaron limpias.
+- Incidente de test corregido: la pregunta inicial no pedía duración y B no la mencionaba aunque el prompt la tenía; se amplió la pregunta a precio+duración+ubicación y se valida 50 minutos vs una hora.
+
+Costos Fase 4 live (tarifas 0.10/0.50/0.01 USD/M):
+- 3 pasadas finales (36 llamadas): 448,774 entrada (382,620 caché), 5,782 salida ≈ **USD 0.0133 con caché** (USD 0.0478 conservador).
+- Total Fase 4 live acumulado (9 corridas con reporte, 100 llamadas, 1,250,231 tokens): **≈ USD 0.0327 con caché / USD 0.1313 conservador.**
+- Acumulado proyecto (Fase 1 ≈ 0.0020 + Fase 2 ≈ 0.7033 + Fase 3 ≈ 0.0215 + Fase 4 ≈ 0.0327): **≈ USD 0.759 con caché / ≈ USD 1.591 conservador**, muy por debajo del tope USD 8.
+
 ## 7. Bloqueos y decisiones pendientes
 
 1. **CPU / plan (resuelto):** el usuario confirmó **Workers Free** (10 ms CPU/request). El smoke midió 9/31 requests por encima del límite (máx. 565 ms), así que el Worker remoto queda como **evidencia**, no como entorno de pruebas ni de producción. Decisión en ADR-011: desarrollo y pruebas en local (`cf dev` + D1 local); producción requerirá Workers Paid (USD 5/mes + USD 0.02/M CPU-ms) u otro runtime, con autorización expresa.
@@ -143,13 +174,13 @@ Costos Fase 3 live (tarifas 0.10/0.50/0.01 USD/M):
 3. **Observabilidad:** D1 no soporta trazas; smoke usa `logger: false` y métricas devueltas por `generate`. CPU/errores se consultaron externamente con GraphQL. Si se requieren trazas/costos persistidos, evaluar composite storage/exporter externo.
 4. **`@mastra/deployer-cloudflare@1.3.3`:** existe en npm (peer wrangler ^4, core >=1.86) pero no se instaló/evaluó; `cf deploy` + Worker propio funcionó. Revisar solo si se necesita automatizar el despliegue.
 5. **Recursos de prueba:** eliminados (2026-12-16). No hay recursos remotos de este PoC; los preexistentes quedaron intactos.
-6. **Presupuesto:** gasto real acumulado ≈ USD 0.727 con caché (Fase 1 ≈ USD 0.0020 + Fase 2 ≈ USD 0.7033 + Fase 3 ≈ USD 0.0215) o ≈ USD 1.459 conservador sin descuento de caché. Mantener topes Fase 1/2/3 y global USD 8 (USD 10 solo con autorización expresa); recalcular tarifas antes de lotes. Los tests deterministas no tienen costo.
+6. **Presupuesto:** gasto real acumulado ≈ USD 0.759 con caché (Fase 1 ≈ USD 0.0020 + Fase 2 ≈ USD 0.7033 + Fase 3 ≈ USD 0.0215 + Fase 4 ≈ USD 0.0327) o ≈ USD 1.591 conservador sin descuento de caché. Mantener topes Fase 1–4 y global USD 8 (USD 10 solo con autorización expresa); recalcular tarifas antes de lotes. Los tests deterministas no tienen costo.
 7. **Gemini descartado (usuario, 2026-12-16):** no se usará Gemini en el laboratorio; solo `openrouter/openai/gpt-6-luna` (principal) y `openrouter/anthropic/claude-haiku-5.5` (juez, aún no usado). ADR-007 actualizado.
-8. **Fase 3 pendiente:** el plano de control usa un snapshot/transporte simulado local; falta adapter durable real (CRM/D1) y aislamiento multitenant de Fase 4. Procesadores nativos no fueron necesarios; evaluar solo ante brecha. Quedan escenarios Golden restantes y juez LLM selectivo si se autoriza.
+8. **Brechas abiertas Fase 3/4 (para Fase 5):** el control plane sigue con snapshot/transporte simulado local; falta adapter durable real (CRM/D1). Knowledge nativo está en alpha y aquí usa solo keyword search con LibSQL local (sin embeddings/vector ni verificación en Workers/D1). La resolución del `tenantId` en producción debe venir de middleware/autenticación del servidor (hoy la aporta el `requestContext` del harness, fail-closed). Quedan escenarios Golden restantes y juez LLM selectivo si se autoriza.
 
 ## 8. Próximos pasos
 
-1. Continuar Fase 3 en local: adapter durable del control plane compatible con Workers/D1 o storage Mastra, casos de fallo/recuperación adicionales y escenarios Golden pendientes si el usuario lo autoriza, manteniendo estimación/registro de costos por lote y tope global USD 8.
-2. Entrar a Fase 4: configuración dinámica por tenant (catálogo/políticas desde fixture por tenant), aislamiento multitenant de memoria/tickets/correos y evaluación de Knowledge/RAG solo para conocimiento autorizado.
+1. Fase 5 — Evaluación integral y conclusiones (pendiente de autorización): ejecutar los escenarios prioritarios/regresiones sobre la orquestación real, consolidar resultados/costos/latencia, aplicar juez LLM selectivo solo donde aporte valor y recomendar arquitectura final (nativo vs propio, riesgos, costos, encaje Workers).
+2. Cerrar o decidir brechas abiertas antes/durante Fase 5: adapter durable real del control plane (CRM/D1), Knowledge sin embeddings vs búsqueda semántica, y resolución de tenant desde autenticación/middleware del servidor.
 3. Mantener guard de visibilidad y checks deterministas como bloqueantes; pulir ruido semántico/de redacción observado si se repite.
 4. Al cerrar cada sesión actualizar `HANDOFF.md`, `CAPABILITY_MATRIX.md`, `DISCOVERY_PLAN.md` y `DECISIONS.md`; commits/push directos a `main`.

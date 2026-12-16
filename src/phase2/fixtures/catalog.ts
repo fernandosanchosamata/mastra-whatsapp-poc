@@ -204,15 +204,18 @@ export function formatPublicQuote(publicQuote: PublicQuote): string {
  * Información pública de atención tomada de GOLDEN §1.1 (uso de prueba).
  * En producción debe provenir de la configuración/conocimiento autorizado del tenant.
  */
-export const PUBLIC_BUSINESS_INFO = {
+export interface PublicBusinessInfo {
+  address: string;
+  city: string;
+}
+
+export const PUBLIC_BUSINESS_INFO: PublicBusinessInfo = {
   address: 'Calle Yapura 212, Zamácola',
   city: 'Arequipa',
-} as const;
+};
 
-export function getPublicBusinessSummary(): string[] {
-  return [
-    `- Dirección de atención presencial: ${PUBLIC_BUSINESS_INFO.address}, ${PUBLIC_BUSINESS_INFO.city}.`,
-  ];
+export function getPublicBusinessSummary(info: PublicBusinessInfo = PUBLIC_BUSINESS_INFO): string[] {
+  return [`- Dirección de atención presencial: ${info.address}, ${info.city}.`];
 }
 
 export type CategoryRequest = 'default' | 'cheaper' | 'more_experience';
