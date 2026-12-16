@@ -106,4 +106,22 @@ Fuente: `workersInvocationsAdaptive` (script `cloudflare-smoke`, ventana 2026-12
 
 Derivados: **9 de 31 requests (29 %) superaron los 10 ms**; las 5 llamadas reales al agente suman ~1.16 s (~231 ms de CPU promedio) y el peor caso fue **565 ms (56× el límite Free)**. Incluso el camino barato consume: `/health` y 401, 0.3–3.2 ms (3–32 % del presupuesto Free); `/api/agents`, ~9.3 ms (93 %). No se registraron errores ni `exceededCpu`: el límite Free no se disparó por el rollover de CPU del isolate y el bajo volumen del smoke, no porque no aplique.
 
-**Estado 1.6:** completado. **Plan Free confirmado por el usuario (2026-12-16)**: el smoke remoto valida funcionalidad en ráfaga, pero la CPU medida (9/31 requests >10 ms, máx. 565 ms) invalida el deploy remoto para carga sostenida. Decisión (ADR-011): continuar el desarrollo y las pruebas en local (`cf dev` + D1 local); producción requerirá Workers Paid (autorización expresa) u otro runtime. Riesgos restantes: scope `resource` de WM no probado, observabilidad persistida no soportada por D1. Recursos de prueba siguen desplegados; para limpieza: `cf workers delete cloudflare-smoke` y `cf d1 delete cloudflare-smoke-db` (requiere confirmación).
+**Estado 1.6:** completado. **Plan Free confirmado por el usuario (2026-12-16)**: el smoke remoto valida funcionalidad en ráfaga, pero la CPU medida (9/31 requests >10 ms, máx. 565 ms) invalida el deploy remoto para carga sostenida. Decisión (ADR-011): continuar el desarrollo y las pruebas en local (`cf dev` + D1 local); producción requerirá Workers Paid (autorización expresa) u otro runtime. Riesgos restantes: scope `resource` de WM no probado, observabilidad persistida no soportada por D1.
+
+**Limpieza remota (2026-12-16):** eliminados `cloudflare-smoke` y la D1 `cloudflare-smoke-db` con confirmación del usuario (`cf workers delete cloudflare-smoke --force`; `cf d1 delete <uuid> --force`). Verificado con `cf workers list` y `cf d1 list`: solo permanecen los recursos preexistentes (`sensespsicologos`, `wa-sensespsicologos`, `wa-eraldo`, `saas-asistente-pilot`; `saas_asistente_pilot`, `senses_bot_db`, `horizontes_bot_db`), intactos.
+
+## 5. Evidencia Fase 2 — Conversation Management (determinista, 2026-12-16)
+
+Entorno: Node `v24.22.1`, `vitest@5.1.2` (`npm test`), sin LLM ni red. Baseline con hashes sin cambios (`agent.ts` `9BA89C0EDB30EBA4`, `semantic-agent.ts` `1DAF2CE9685E7DA0`, `index.ts` `6841F69E4DE9588D`). `npx tsc --noEmit` OK.
+
+| Capacidad / regla | Evidencia | Resultado |
+|---|---|---|
+| Catálogo y precios sintéticos (GOLDEN §1.1) | `tests/phase2/catalog.test.ts`: 5 servicios con precios por 3 categorías, 4 servicios de precio único, moneda PEN, formato `S/`, cotización pública sin categoría interna | ✅ |
+| Política de selección de categoría (GOLDEN §1.2–1.3) | Predeterminada `senior`; económica solo explícita y estrictamente más barata (no aplica a `certificado_especie`/servicio sin junior); mayor especialización solo explícita | ✅ |
+| Contrato semántico ampliado | `semanticTurnSchema`: 21 intenciones, multi-intención, `correcciones`, `ambiguedad`, `informacionFaltante`, `modalidad`, `destinatario`, `edad` 0–120, `urgencia: crisis`, `referenciaContextual`; rechaza enum/valores inválidos; normalización deduplica | ✅ |
+| Working Memory Zod estricta (ADR-004) | `workingMemorySchema.strict()` acepta slots comerciales, rechaza `intenciones`, claves desconocidas y valores inválidos; merge determinista; `toPublicPromptContext` excluye `categoriaInterna` | ✅ |
+| Guard de visibilidad | `findInternalCategoryLeaks`/`assertNoInternalCategoryLeaks` detectan `junior`/`senior`/`master`/`máster` (con/sin tilde, mayúsculas) e IDs internos; no marca textos públicos de ejemplo | ✅ |
+| Checks Golden derivados | GC04 (S/480 · 6 sesiones), GC07 (multi-intención), GC26/GC46 (S/90 → S/80), GC29 (misma tarifa 90), GC30 (sin precio inventado), GC42 (crisis), GC45 (480 → 80) | ✅ |
+| Suite completa | **5 archivos, 44 tests, 0 fallos** (`npm test`, 907 ms) | ✅ |
+
+**Pendiente de Fase 2:** integración con agente/Mastra local y persistencia real de WM (LibSQL/workerd + D1 local), ejecuciones multi-turno con el modelo (evaluar consistencia de `updateWorkingMemory`, multi-intención y referencias contextuales), scope `thread` vs `resource`, y costos/latencia por lote.

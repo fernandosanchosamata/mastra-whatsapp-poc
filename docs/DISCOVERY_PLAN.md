@@ -22,8 +22,8 @@ Fuera de alcance: producto definitivo, CRM completo, investigación no relaciona
 | Fase | Estado | Resumen |
 |---|---|---|
 | 0 — Preparación | ✅ Completada (2026-12-15) | Inventario, skill verificada, Golden revisado, estructura documental, escenarios, presupuesto y plan Cloudflare |
-| 1 — Cloudflare Workers | ⏸ Pendiente de autorización | Despliegue mínimo funcional aislado y evaluación de compatibilidad |
-| 2 — Conversation Management | Pendiente | Reproducir Working Memory con Zod, Structured Output, multi-intención, correcciones, estado |
+| 1 — Cloudflare Workers | ✅ Completada (2026-12-15/16) | Smoke local+remoto; Free confirmado → local-first (ADR-011); recursos remotos eliminados (2026-12-16) |
+| 2 — Conversation Management | 🔄 En curso (2026-12-16, local) | Fixture, contrato semántico ampliado, WM Zod estricta y tests deterministas base; faltan pruebas con agente/Mastra en local |
 | 3 — Orquestación y control comercial | Pendiente | Tools, Workflows, Processors; reglas deterministas vs LLM |
 | 4 — Configuración dinámica y conocimiento | Pendiente | Request Context, instrucciones por negocio, catálogo, aislamiento por tenant, RAG |
 | 5 — Evaluación integral y conclusiones | Pendiente | Golden seleccionados, costos/latencia, arquitectura recomendada |
@@ -121,6 +121,15 @@ Selección inicial de 5–10 escenarios que cubren las capacidades de Fases 2–
 ## 7. Fases 2–5 (plan resumido y criterios)
 
 ### Fase 2 — Conversation Management
+
+**Estado (2026-12-16): en curso en local (autorización humana recibida).**
+- [x] Fixture de catálogo/políticas sintético y política determinista de categoría (`src/phase2/fixtures/catalog.ts`).
+- [x] Guard determinista de visibilidad de categorías internas (`src/phase2/guards/visibility.ts`).
+- [x] Contrato semántico ampliado (multi-intención, correcciones, ambigüedad, información faltante, crisis, referencias contextuales) sin tocar el baseline (`src/phase2/schemas/semantic.ts`).
+- [x] Working Memory Zod estricta con slots comerciales y rechazo de intenciones persistidas (`src/phase2/schemas/working-memory.ts`).
+- [x] `vitest@5.1.2` + `npm test`: 5 archivos / 44 tests deterministas en verde (catálogo, política, schema semántico, WM, visibilidad, checks Golden GC04/GC07/GC26/GC29/GC30/GC42/GC45/GC46).
+- [ ] Integrar el contrato/WM en un agente local de Fase 2 y ejecutar escenarios Golden con LLM (estimación + registro de costos por lote); probar `thread` vs `resource` scope en LMastra local si aplica.
+- [ ] Evaluar consistencia de `updateWorkingMemory` y multi-intención real con el modelo; solo investigar extractores/Observational Memory si hay brecha evidenciada.
 
 Tareas:
 - Definir fixture de catálogo/políticas sintético (precios y condiciones de `GOLDEN_CONVERSATIONS.md` §1.1 + fixtures indicados por escenario).

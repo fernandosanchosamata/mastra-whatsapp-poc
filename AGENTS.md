@@ -8,10 +8,11 @@ No es todavía el producto definitivo. Solo se implementa lo necesario para repr
 
 ## Estado actual
 
-- **Fase 0 completada** (2026-12-15) y **Fase 1 completada local+remoto** (2026-12-16).
-- **Fase 1:** Worker aislado en `workers/cloudflare-smoke/` con Hono + `@mastra/hono` + `cf` + D1; desplegado en `https://cloudflare-smoke.fernandosanchosamata.workers.dev` con D1 `cloudflare-smoke-db`. Smoke verificado: auth 401/200, OpenRouter, historial (3 turnos), Structured Output Zod, Working Memory Zod scope `thread` con persistencia tras redeploy y tool calling; startup remoto 194–262 ms; 0 errores en métricas consultadas. Evidencia en `docs/CAPABILITY_MATRIX.md` §4 y `docs/HANDOFF.md`.
-- **Plan Free confirmado (2026-12-16):** el remoto no es viable para carga sostenida (9/31 requests > 10 ms de CPU; máx. 565 ms). Desarrollo y pruebas en local (`cf dev` + D1 local). Producción requerirá Workers Paid (autorización expresa) u otro runtime.
-- El baseline existente se conserva sin refactorizar (hashes sin cambios). Se usaron solo recursos Cloudflare nuevos dedicados; no se tocaron Workers/D1 existentes.
+- **Fase 0 completada** (2026-12-15) y **Fase 1 completada local+remoto** (2026-12-16). **Fase 2 en curso en local** (autorizada por el usuario el 2026-12-16).
+- **Fase 1:** Worker aislado en `workers/cloudflare-smoke/` con Hono + `@mastra/hono` + `cf` + D1; smoke local+remoto verificado (auth 401/200, OpenRouter, historial, Structured Output Zod, WM Zod scope `thread` con persistencia, tool calling), startup remoto 194–262 ms, 0 errores. Evidencia en `docs/CAPABILITY_MATRIX.md` §4. **Recursos remotos eliminados (2026-12-16)** con confirmación: `cloudflare-smoke` y `cloudflare-smoke-db`; solo quedan los recursos preexistentes intactos.
+- **Plan Free confirmado (2026-12-16):** el remoto no es viable para carga sostenida (9/31 requests > 10 ms de CPU; máx. 565 ms). Desarrollo y pruebas en local (`cf dev` + D1 local / Node). Producción requerirá Workers Paid (autorización expresa) u otro runtime.
+- **Fase 2 (determinista, en curso):** `src/phase2/` con fixture de catálogo/políticas, guard de visibilidad de categorías internas, contrato semántico ampliado y WM Zod estricta (rechaza intenciones); tests `vitest@5.1.2` en `tests/phase2/` (5 archivos / 44 tests en verde). Ver `docs/HANDOFF.md` §6 y `docs/CAPABILITY_MATRIX.md` §5.
+- El baseline existente se conserva sin refactorizar (hashes sin cambios).
 
 ## Restricciones críticas
 
@@ -42,7 +43,7 @@ No es todavía el producto definitivo. Solo se implementa lo necesario para repr
 | `src/mastra/agents/semantic-agent.ts` | Semantic Interpreter con Structured Output Zod (`semanticSchema`, enum de intenciones) y `errorStrategy: 'strict'` | Baseline del contrato semántico; ampliar intenciones en fases posteriores. |
 | `src/mastra/tools/schedule-tools.ts` | Tools de ejemplo del template | Baseline ajeno al negocio; no borrar. |
 
-No existen aún `tests/`, `evals/`, tools comerciales, workflows ni processors.
+Existen `src/phase2/` (núcleo determinista de Fase 2) y `tests/phase2/` (Vitest). No existen aún `evals/`, tools comerciales en Mastra, workflows ni processors de Fase 3.
 
 ## Mapa documental y cuándo consultar/actualizar cada archivo
 
@@ -68,6 +69,7 @@ No existen aún `tests/`, `evals/`, tools comerciales, workflows ni processors.
 ## Comandos
 
 ```powershell
+npm test             # Vitest determinista (tests/**/*.test.ts)
 npm run dev          # Mastra Studio local (http://localhost:4111)
 npm run build        # build de Mastra
 # Worker aislado Fase 1:
@@ -75,10 +77,10 @@ cd workers/cloudflare-smoke
 npm run typecheck    # cf workers types && tsc
 npm run build        # cf build
 npm run dev          # cf dev local (http://localhost:5173)
-# Tests/evals se agregarán en fases posteriores (Vitest + @mastra/evals)
+# Evals con juez LLM se agregarán en fases posteriores.
 ```
 
-Entorno verificado (2026-12-15): Node `v24.22.1`, npm `11.19.1`. `package.json` declara `node >=22.13.0`; la CLI `cf` de Cloudflare requiere Node 22.23+, 24.22+ o 26.12+ (el entorno actual cumple).
+Entorno verificado (2026-12-16): Node `v24.22.1`, npm `11.19.1`, Vitest `5.1.2`. `package.json` declara `node >=22.13.0`; la CLI `cf` de Cloudflare requiere Node 22.23+, 24.22+ o 26.12+ (el entorno actual cumple).
 
 ## Modelos
 
@@ -86,4 +88,4 @@ Verificados en el registry de la skill (2026-12-15) como `openrouter/openai/gpt-
 
 ## Próximo paso
 
-Con Fase 1 cerrada y plan Free confirmado, solicitar autorización para iniciar Fase 2, que se ejecutará en local (Node/workerd + D1 local). No usar el Worker remoto para carga sostenida. Recursos de prueba `cloudflare-smoke`/`cloudflare-smoke-db` siguen desplegados; limpiar solo con confirmación. Ver `docs/HANDOFF.md` §6–7 y `docs/DECISIONS.md` ADR-011.
+Fase 2 autorizada y en curso en local: integrar el contrato semántico ampliado y la WM Zod en un agente/configuración local de Fase 2 (sin tocar el baseline), validar persistencia real y ejecutar escenarios Golden con estimación/registro de costos por lote. No usar Cloudflare remoto para carga sostenida; los recursos de prueba ya fueron eliminados. Ver `docs/HANDOFF.md` §6–8, `docs/DISCOVERY_PLAN.md` §7 y `docs/DECISIONS.md` ADR-011/ADR-012.

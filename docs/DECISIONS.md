@@ -91,3 +91,15 @@ Registro de decisiones del laboratorio. Cada nueva decisión debe incluir contex
   3. No optimizar el bundle de forma preventiva; si se retoma el deploy, medir primero y decidir con evidencia.
   4. Producción requerirá **Workers Paid** (USD 5/mes; 30 s CPU por invocación por defecto; USD 0.02 por millón de CPU-ms adicionales) u otro runtime. No habilitar servicios pagos sin autorización expresa.
 - **Consecuencias:** El plan Free deja de ser un bloqueo para investigar (local reproduce workerd + D1), pero **no se puede prometer un deploy gratuito** ni validar límites de plataforma en local. Queda pendiente decidir el entorno de producción al cerrar Fase 5. Limpieza opcional de recursos remotos (`cloudflare-smoke`, `cloudflare-smoke-db`) solo con confirmación.
+
+## ADR-012 — Fase 2: núcleo determinista propio mínimo, contrato semántico ampliado y WM estricta
+
+- **Fecha:** 2026-12-16 · **Estado:** Aceptada (en ejecución)
+- **Contexto:** Fase 2 requiere demostrar estado conversacional persistente, interpretación semántica multi-intención y slot filling, sin delegar reglas comerciales críticas al LLM y sin tocar el baseline. En local no aplica el límite de CPU de Workers Free.
+- **Decisión:**
+  1. **Fixture de catálogo/políticas sintético** en `src/phase2/fixtures/catalog.ts` con precios/sesiones de `GOLDEN_CONVERSATIONS.md` §1.1 y política determinista `selectCategory`: predeterminada `senior`; opción económica solo ante solicitud explícita y si es estrictamente más barata; mayor especialización solo ante solicitud explícita. La cotización pública excluye la categoría interna.
+  2. **Guard determinista de visibilidad** (`src/phase2/guards/visibility.ts`) que detecta términos/identificadores internos (con normalización de tildes) en mensajes salientes; se aplicará como chequeo bloqueante en tests/evals.
+  3. **Contrato semántico ampliado e independiente** (`src/phase2/schemas/semantic.ts`) con multi-intención, correcciones, ambigüedad, información faltante, modalidad, destinatario, crisis y referencias contextuales; se interpreta por turno y **no se persiste**. El `semanticSchema` y el `semanticAgent` del baseline permanecen sin cambios.
+  4. **Working Memory Zod estricta** (`src/phase2/schemas/working-memory.ts`) con slots comerciales (servicio, categoría interna, precio, sesiones, edad, destinatario, modalidad, preferencia, antecedentes); `.strict()` rechaza `intenciones` u otras claves (ADR-004). Merge determinista propio para tests y contexto público sin categoría interna.
+  5. **Tests deterministas primero** con `vitest` (devDependency fijada `5.1.2`, script `npm test`), sin llamadas LLM. Las pruebas con modelo/juez se harán después, con estimación y registro de costos por lote.
+- **Consecuencias:** El núcleo comercial de Fase 2 es reproducible sin costo ni red. El agente y la persistencia real de WM en Mastra se validarán en local (Node/workerd + LibSQL/D1 local) en los siguientes pasos de la fase, comparando el estado esperado con estos helpers deterministas.

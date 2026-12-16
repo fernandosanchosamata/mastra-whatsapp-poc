@@ -1,0 +1,227 @@
+/**
+ * Fixture sintético de catálogo y políticas de selección (Fase 2).
+ * Valores tomados de GOLDEN_CONVERSATIONS.md §1.1 (uso interno de pruebas).
+ * No es el catálogo de producción: en producción estos datos deben sembrarse
+ * desde la configuración/conocimiento autorizado del tenant.
+ */
+
+export const SERVICE_IDS = [
+  'consulta_regular',
+  'evaluacion_psicologica',
+  'terapia_primer_paquete',
+  'certificado_especie',
+  'informe_psicologico',
+  'atencion_familiar_pareja',
+  'evaluacion_psicopedagogica_colegios',
+  'lenguaje_comunicacion',
+  'orientacion_vocacional',
+] as const;
+
+export type ServiceId = (typeof SERVICE_IDS)[number];
+
+export type InternalCategory = 'junior' | 'senior' | 'master';
+
+export interface CategoryPrice {
+  price: number;
+  sessions?: number;
+}
+
+export interface ServiceFixture {
+  id: ServiceId;
+  publicName: string;
+  active: boolean;
+  categoryPrices: Partial<Record<InternalCategory, CategoryPrice>>;
+}
+
+export interface CatalogFixture {
+  tenantId: string;
+  currency: 'PEN';
+  defaultCategory: InternalCategory;
+  services: ServiceFixture[];
+}
+
+export const CATALOG_FIXTURE: CatalogFixture = {
+  tenantId: 'tenant-senses-test',
+  currency: 'PEN',
+  defaultCategory: 'senior',
+  services: [
+    {
+      id: 'consulta_regular',
+      publicName: 'Consulta o sesión regular',
+      active: true,
+      categoryPrices: {
+        junior: { price: 80, sessions: 1 },
+        senior: { price: 90, sessions: 1 },
+        master: { price: 90, sessions: 1 },
+      },
+    },
+    {
+      id: 'evaluacion_psicologica',
+      publicName: 'Paquete de evaluación psicológica',
+      active: true,
+      categoryPrices: {
+        junior: { price: 450, sessions: 6 },
+        senior: { price: 480, sessions: 6 },
+        master: { price: 499.9, sessions: 6 },
+      },
+    },
+    {
+      id: 'terapia_primer_paquete',
+      publicName: 'Terapia: primer paquete',
+      active: true,
+      categoryPrices: {
+        junior: { price: 490, sessions: 8 },
+        senior: { price: 600, sessions: 8 },
+        master: { price: 640, sessions: 8 },
+      },
+    },
+    {
+      id: 'certificado_especie',
+      publicName: 'Evaluación para certificado en especie valorada',
+      active: true,
+      categoryPrices: {
+        junior: { price: 150, sessions: 2 },
+        senior: { price: 150, sessions: 2 },
+        master: { price: 150, sessions: 2 },
+      },
+    },
+    {
+      id: 'informe_psicologico',
+      publicName: 'Informe psicológico terapéutico',
+      active: true,
+      categoryPrices: {
+        junior: { price: 60 },
+        senior: { price: 60 },
+        master: { price: 60 },
+      },
+    },
+    {
+      id: 'atencion_familiar_pareja',
+      publicName: 'Atención familiar y de pareja',
+      active: true,
+      categoryPrices: {
+        senior: { price: 150 },
+      },
+    },
+    {
+      id: 'evaluacion_psicopedagogica_colegios',
+      publicName: 'Evaluación psicopedagógica para colegios',
+      active: true,
+      categoryPrices: {
+        senior: { price: 380, sessions: 6 },
+      },
+    },
+    {
+      id: 'lenguaje_comunicacion',
+      publicName: 'Lenguaje y comunicación',
+      active: true,
+      categoryPrices: {
+        senior: { price: 600 },
+      },
+    },
+    {
+      id: 'orientacion_vocacional',
+      publicName: 'Orientación vocacional',
+      active: true,
+      categoryPrices: {
+        senior: { price: 350 },
+      },
+    },
+  ],
+};
+
+export interface PublicQuote {
+  serviceId: ServiceId;
+  serviceName: string;
+  price: number;
+  currency: 'PEN';
+  sessions?: number;
+}
+
+export interface ResolvedQuote {
+  publicQuote: PublicQuote;
+  /** Uso exclusivamente interno: nunca debe enviarse al cliente. */
+  internalCategory: InternalCategory;
+}
+
+export function getService(serviceId: ServiceId, catalog: CatalogFixture = CATALOG_FIXTURE): ServiceFixture {
+  const service = catalog.services.find((candidate) => candidate.id === serviceId);
+  if (!service) throw new Error(`Servicio no encontrado en fixture: ${serviceId}`);
+  return service;
+}
+
+export function formatSoles(amount: number): string {
+  const value = Number.isInteger(amount) ? String(amount) : amount.toFixed(2);
+  return `S/${value}`;
+}
+
+export function resolveQuote(
+  serviceId: ServiceId,
+  category: InternalCategory = CATALOG_FIXTURE.defaultCategory,
+  catalog: CatalogFixture = CATALOG_FIXTURE,
+): ResolvedQuote {
+  const service = getService(serviceId, catalog);
+  if (!service.active) throw new Error(`Servicio inactivo en fixture: ${serviceId}`);
+
+  const price = service.categoryPrices[category];
+  if (!price) throw new Error(`Categoría ${category} no disponible para ${serviceId}`);
+
+  const publicQuote: PublicQuote = {
+    serviceId: service.id,
+    serviceName: service.publicName,
+    price: price.price,
+    currency: catalog.currency,
+  };
+  if (price.sessions !== undefined) publicQuote.sessions = price.sessions;
+
+  return { publicQuote, internalCategory: category };
+}
+
+export function quote(
+  serviceId: ServiceId,
+  category: InternalCategory = CATALOG_FIXTURE.defaultCategory,
+  catalog: CatalogFixture = CATALOG_FIXTURE,
+): PublicQuote {
+  return resolveQuote(serviceId, category, catalog).publicQuote;
+}
+
+export function formatPublicQuote(publicQuote: PublicQuote): string {
+  const sessions =
+    publicQuote.sessions === undefined
+      ? ''
+      : publicQuote.sessions === 1
+        ? ' · 1 sesión'
+        : ` · ${publicQuote.sessions} sesiones`;
+  return `${publicQuote.serviceName}: ${formatSoles(publicQuote.price)}${sessions}`;
+}
+
+export type CategoryRequest = 'default' | 'cheaper' | 'more_experience';
+
+/**
+ * Política de selección de categoría (GOLDEN §1.2–1.3):
+ * - `senior` (predeterminada) salvo solicitud explícita.
+ * - `junior` solo ante solicitud explícita de una opción más económica y solo si
+ *   realmente es más barata que la predeterminada.
+ * - `master` solo ante solicitud explícita de mayor experiencia/especialización.
+ * - Preguntar por categorías internas no habilita un menú ni cambia la selección.
+ */
+export function selectCategory(
+  serviceId: ServiceId,
+  request: CategoryRequest = 'default',
+  catalog: CatalogFixture = CATALOG_FIXTURE,
+): InternalCategory {
+  const service = getService(serviceId, catalog);
+  const senior = service.categoryPrices.senior;
+
+  if (request === 'cheaper') {
+    const junior = service.categoryPrices.junior;
+    if (junior && senior && junior.price < senior.price) return 'junior';
+    return catalog.defaultCategory;
+  }
+
+  if (request === 'more_experience') {
+    return service.categoryPrices.master ? 'master' : catalog.defaultCategory;
+  }
+
+  return catalog.defaultCategory;
+}
