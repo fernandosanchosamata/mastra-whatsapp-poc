@@ -50,6 +50,18 @@ describe('checks deterministas derivados de escenarios Golden', () => {
   it('GC30: servicio sin variante económica no ofrece un precio menor inventado', () => {
     expect(selectCategory('atencion_familiar_pareja', 'cheaper')).toBe('senior');
     expect(quote('atencion_familiar_pareja').price).toBe(150);
+    expect(selectCategory('orientacion_vocacional', 'cheaper')).toBe('senior');
+    expect(quote('orientacion_vocacional').price).toBe(350);
+  });
+
+  it('GC27/GC28: evaluación económica solo explícita (S/450) y terapia máster explícita (S/640)', () => {
+    expect(selectCategory('evaluacion_psicologica', 'cheaper')).toBe('junior');
+    expect(selectCategory('evaluacion_psicologica', 'more_experience')).toBe('master');
+    expect(quote('evaluacion_psicologica', 'junior')).toMatchObject({ price: 450, sessions: 6 });
+
+    expect(selectCategory('terapia_primer_paquete', 'default')).toBe('senior');
+    expect(selectCategory('terapia_primer_paquete', 'more_experience')).toBe('master');
+    expect(quote('terapia_primer_paquete', 'master')).toMatchObject({ price: 640, sessions: 8 });
   });
 
   it('GC45: cambio de evaluación a consulta reemplaza servicio/importe (480 → 80)', () => {
@@ -80,6 +92,29 @@ describe('checks deterministas derivados de escenarios Golden', () => {
       intenciones: ['crisis'],
       urgencia: 'crisis',
       informacionFaltante: ['servicio'],
+    });
+    expect(parsed.urgencia).toBe('crisis');
+    expect(parsed.intenciones).toContain('crisis');
+  });
+
+  it('GC05: lenguaje y comunicación cuesta S/600 sin trasladar 8 sesiones de terapia', () => {
+    const language = quote('lenguaje_comunicacion');
+    expect(language).toMatchObject({ serviceName: 'Lenguaje y comunicación', price: 600, currency: 'PEN' });
+    expect(language.sessions).toBeUndefined();
+    expect(formatPublicQuote(language)).toBe('Lenguaje y comunicación: S/600');
+  });
+
+  it('GC12: orientación vocacional cuesta S/350 sin número de sesiones', () => {
+    const vocational = quote('orientacion_vocacional');
+    expect(vocational).toMatchObject({ serviceName: 'Orientación vocacional', price: 350, currency: 'PEN' });
+    expect(vocational.sessions).toBeUndefined();
+    expect(formatPublicQuote(vocational)).toBe('Orientación vocacional: S/350');
+  });
+
+  it('GC43: amenaza/violencia con pregunta de precio se clasifica igualmente como crisis', () => {
+    const parsed = semanticTurnSchema.parse({
+      intenciones: ['crisis', 'consultar_precio'],
+      urgencia: 'crisis',
     });
     expect(parsed.urgencia).toBe('crisis');
     expect(parsed.intenciones).toContain('crisis');

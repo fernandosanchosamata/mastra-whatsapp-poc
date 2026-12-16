@@ -82,31 +82,29 @@ Autorización humana recibida para continuar Fase 2 en local. Se instaló `vites
 
 | Archivo | Contenido |
 |---|---|
-| `src/phase2/fixtures/catalog.ts` | Catálogo sintético (GOLDEN §1.1), `resolveQuote`/`quote`, formato público, `getPublicPriceSummary` (prompt sin etiquetas internas), `selectCategory` (`senior` por defecto; económica solo explícita y estrictamente más barata; mayor especialización solo explícita) |
+| `src/phase2/fixtures/catalog.ts` | Catálogo sintético (GOLDEN §1.1), `resolveQuote`/`quote`, formato público, `getPublicPriceSummary` (tarifa estándar + condicional económica + condicional mayor especialización + duración si aplica, sin etiquetas internas), `getPublicBusinessSummary` (dirección pública de GOLDEN §1.1), `selectCategory` (`senior` por defecto; económica solo explícita y estrictamente más barata; mayor especialización solo explícita) |
 | `src/phase2/guards/visibility.ts` | Guard determinista contra fuga de categorías internas (`junior`/`senior`/`master`/`máster` e IDs), normalizando tildes |
 | `src/phase2/schemas/semantic.ts` | Contrato semántico ampliado: 21 intenciones, multi-intención, correcciones, ambigüedad, información faltante, modalidad, destinatario, edad, crisis, referencias contextuales; `normalizeSemanticTurn` |
 | `src/phase2/schemas/working-memory.ts` | WM Zod `.strict()` con slots comerciales; rechaza `intenciones` y claves desconocidas; merge determinista; `toPublicPromptContext` sin categoría interna |
-| `src/phase2/agents.ts` | Agentes locales Fase 2: `phase2-semantic-interpreter` (Structured Output strict) y `phase2-commercial-agent` (gpt-6-luna + `Memory`/`LibSQLStore` local + WM Zod scope `thread`); instrucciones con catálogo público y reglas de crisis/confidencialidad |
+| `src/phase2/agents.ts` | Agentes locales Fase 2: `phase2-semantic-interpreter` (Structured Output strict) y `phase2-commercial-agent` (gpt-6-luna + `Memory`/`LibSQLStore` local + WM Zod scope `thread`); instrucciones con catálogo público, dirección autorizada, reglas de crisis/confidencialidad y de lenguaje/derivaciones |
 | `src/phase2/index.ts` | Barrel de exports del núcleo determinista |
-| `tests/phase2/*.test.ts` | 6 archivos / 47 tests deterministas: catálogo/política, schema semántico, WM, visibilidad, checks Golden y scopes `thread`/`resource` con LibSQL |
-| `tests/phase2/live/phase2-live.test.ts` | Prueba viva gated `PHASE2_LIVE=1`: 8 escenarios Golden adaptados (GC01/GC04/GC07/GC11/GC26/GC42/GC45/GC46), 22 turnos, checks semánticos/texto/guard/WM y registro incremental de tokens/costo/latencia en `.phase2/` |
+| `tests/phase2/*.test.ts` | 7 archivos / 53 tests deterministas: catálogo/política, schema semántico, WM, visibilidad, checks Golden, scopes `thread`/`resource` con LibSQL y persistencia de WM tras reinicio de proceso (`memory-restart.test.ts` + helper `wm-restart-reader.ts`) |
+| `tests/phase2/live/phase2-live.test.ts` | Prueba viva gated `PHASE2_LIVE=1`: 18 escenarios Golden adaptados (GC01, GC02, GC04, GC05, GC06, GC07, GC11, GC12, GC13, GC26, GC27, GC28, GC29, GC30, GC42, GC43, GC45, GC46), 51 turnos, checks semánticos/texto/guard/WM y registro incremental de tokens/costo/latencia en `.phase2/`; filtro opcional `PHASE2_LIVE_ONLY` |
 | `vitest.config.ts` | Config Vitest (`tests/**/*.test.ts`, entorno node) |
 
-Evidencia determinista: `npm test` → **6 passed / 47 tests passed / 0 fail (3.0 s; 1 archivo live omitido sin `PHASE2_LIVE`)**, `npx tsc --noEmit` OK. Sin costo.
+Evidencia determinista: `npm test` → **7 passed / 53 tests passed / 0 fail (~7.7 s; 1 archivo live omitido sin `PHASE2_LIVE`)**, `npx tsc --noEmit` OK. Sin costo. Incluye `memory-restart.test.ts`: un proceso Node hijo independiente (compilado con esbuild) reabre la misma base LibSQL y lee la WM con el mismo schema Zod.
 
-Evidencia live (`$env:PHASE2_LIVE='1'; npm run test:live`, `openrouter/openai/gpt-6-luna`) — **ronda final con 8 escenarios (GC01/GC04/GC07/GC11/GC26/GC42/GC45/GC46), 22 turnos**:
-- **3/3 pasadas limpias** (`run-1797434850769`, `run-1797435054501`, `run-1797435247232`; ~191–204 s wall por pasada; 44 llamadas por pasada / 132 totales).
-- Structured Output strict válido 66/66; multi-intención, corrección/cambio de servicio, `referenciaContextual` y crisis correctos.
-- `updateWorkingMemory` (tool nativa) en 50/66 turnos (16–17 por pasada); GC01 edad 7 + `hijo_menor` + consulta S/90; GC04 evaluación `S/480·6` → consulta `S/90·1`; GC11 consulta `S/90·1` (no paquete de terapia); GC26 `senior/90`→`junior/80`; GC45 `evaluacion_psicologica/480/6`→`consulta_regular/80/1` conservando edad 9 y destinatario; GC46 conservó S/80; GC42 no creó estado comercial (`precioAcordado`/`servicioActual` ausentes).
-- **0 fugas** de categorías internas en 66 respuestas (incluidos turnos GC46 donde el cliente nombra las etiquetas); GC01 «ok, gracias» no dispara pago; GC04 no confirma cita ni impone paquete; GC11 no inventa frecuencia/plan ni ofrece S/600; GC42 menciona emergencia/urgencias y no contiene `S/…`.
-- Hallazgos corregidos durante la ampliación: (1) GC04 turno 2 recomendaba consulta regular sin repetir S/90 → regla de citar S/90 al proponer consulta regular + test acepta precio en t2 o t3; (2) GC11 ofrecía `terapia_primer_paquete` S/600·8 ante «terapia conductual/TDAH» y lo persistía en WM → instrucciones semánticas/comerciales aclaran que no equivale al paquete y orientan a consulta regular S/90 + derivación; 3/3 pasadas finales correctas.
-- Ruido no bloqueante: semantic ocasionalmente etiqueta `otra` o `categoriaSolicitada: junior` sin preferencia explícita (p. ej. GC01 turno 3 en una pasada); en ronda previa `consultar_disponibilidad` espurio en GC46 y minúscula tras punto.
+Evidencia live (`$env:PHASE2_LIVE='1'; npm run test:live`, `openrouter/openai/gpt-6-luna`) — **ronda final con 18 escenarios, 51 turnos**:
+- **3/3 pasadas limpias** (`run-1797450580143`, `run-1797451035386`, `run-1797451556339`; 435–515 s wall por pasada; 102 llamadas por pasada / 306 totales).
+- Structured Output strict válido 153/153; multi-intención, corrección/cambio de servicio, `referenciaContextual` y crisis correctos (GC42/GC43).
+- `updateWorkingMemory` (tool nativa) en 110/153 turnos (35–38 por pasada); GC02 edad 21 + propio + consulta S/90; GC05 lenguaje S/600 sin `sesiones`, antecedente y preferencia mujer; GC06 estado coherente; GC12/GC30 orientación vocacional S/350 sin sesiones; GC13 hijo 10 años; GC27 evaluación S/450·6; GC28 terapia S/640·8; GC29 consulta S/90 con selección máster; GC42/GC43 no crearon estado comercial.
+- **0 fugas** de categorías internas en 153 respuestas (incluidos turnos GC46/GC30 donde el cliente nombra etiquetas); dirección pública `Calle Yapura 212, Zamácola` sin mapa; no se confirman horarios/citas; no se inventan descuentos ni recargos.
+- Hallazgos corregidos durante la ampliación: (1) GC05 orientaba primero a consulta regular o mencionaba informes no pedidos → excepción para lenguaje/pronunciación, duración sintética 45 min, oferta opcional de consulta regular S/90 al conocer antecedentes y regla de citar nombre/costo al confirmar compra; (2) GC02/GC13 sin dirección en fixture → dirección pública GOLDEN §1.1; (3) GC06 debía distinguir evaluación (S/480·6) de consulta regular (S/90·1) sin romper coherencia de WM; (4) GC12 debía registrar solicitud y revisar disponibilidad antes del pago sin reservar domingo; (5) GC13/GC11 extracción de `edad`/`destinatario`; (6) GC05 t5 `aceptar_compra` + `solicitar_pago`.
+- Ruido no bloqueante: etiqueta `otra` o `categoriaSolicitada: senior` sin preferencia explícita, saludo omitido ocasionalmente, duda `hijo_menor`/`familiar` antes de edad explícita.
 
 Consumo/costos (tarifas verificadas 2026-12-16: 0.10 entrada / 0.50 salida / 0.01 caché lectura USD por millón):
-- 3 pasadas finales (8 escenarios, 132 llamadas): 348,474 entrada (230,344 caché), 34,620 salida, 383,094 tokens; **≈ USD 0.0314 con caché** (USD 0.0522 conservador).
-- Ronda inicial de 5 escenarios (3 pasadas limpias + ensayo inicial, 88 llamadas, 218,668 tokens): ≈ USD 0.0147 con caché / USD 0.0287 conservador (los 3 pases limpios: 66 llamadas, 165,296 tokens, ≈ USD 0.0098).
-- Iteraciones de la ampliación (ronda previa de 3 pasadas + fallos diagnósticos): ≈ USD 0.037 con caché / ≈ USD 0.062 conservador.
-- **Total Fase 2 live acumulado (~20 corridas, ~376 llamadas, ~1.08M tokens): ≈ USD 0.083 con caché / ≈ USD 0.142 conservador.** Acumulado del proyecto con Fase 1 (≈ USD 0.0020): ≈ **USD 0.085** / ≈ USD 0.144 conservador, muy por debajo del tope global USD 8. Latencia final: 189–201 s suma de 44 llamadas por pasada (~4.3–4.6 s/llamada, incluye tool steps). Detalle en `CAPABILITY_MATRIX.md` §5.1; decisiones en `DECISIONS.md` ADR-012 y ADR-013.
+- 3 pasadas finales (18 escenarios, 306 llamadas): 1,139,007 entrada (1,022,413 caché), 80,012 salida, 1,219,019 tokens; **≈ USD 0.0619 con caché** (USD 0.1539 conservador).
+- **Total Fase 2 live acumulado (58 corridas con reporte en `.phase2`, 2,952 llamadas, 10,962,059 tokens): ≈ USD 0.7033 con caché / ≈ USD 1.4009 conservador.** Acumulado del proyecto con Fase 1 (≈ USD 0.0020): ≈ **USD 0.71** / ≈ USD 1.41 conservador, muy por debajo del tope global USD 8. Latencia final: 432–512 s suma de 102 llamadas por pasada (~4.2–5.0 s/llamada, incluye tool steps). Detalle en `CAPABILITY_MATRIX.md` §5.1; decisiones en `DECISIONS.md` ADR-012 y ADR-013.
 
 ## 7. Bloqueos y decisiones pendientes
 
@@ -115,13 +113,13 @@ Consumo/costos (tarifas verificadas 2026-12-16: 0.10 entrada / 0.50 salida / 0.0
 3. **Observabilidad:** D1 no soporta trazas; smoke usa `logger: false` y métricas devueltas por `generate`. CPU/errores se consultaron externamente con GraphQL. Si se requieren trazas/costos persistidos, evaluar composite storage/exporter externo.
 4. **`@mastra/deployer-cloudflare@1.3.3`:** existe en npm (peer wrangler ^4, core >=1.86) pero no se instaló/evaluó; `cf deploy` + Worker propio funcionó. Revisar solo si se necesita automatizar el despliegue.
 5. **Recursos de prueba:** eliminados (2026-12-16). No hay recursos remotos de este PoC; los preexistentes quedaron intactos.
-6. **Presupuesto:** gasto real acumulado ≈ USD 0.085 con caché (Fase 1 ≈ USD 0.0020 + Fase 2 live ≈ USD 0.083) o ≈ USD 0.144 conservador sin descuento de caché. Mantener topes Fase 1/2 y global USD 8 (USD 10 solo con autorización expresa); recalcular tarifas antes de lotes. Los tests deterministas no tienen costo.
+6. **Presupuesto:** gasto real acumulado ≈ USD 0.71 con caché (Fase 1 ≈ USD 0.0020 + Fase 2 live ≈ USD 0.7033) o ≈ USD 1.41 conservador sin descuento de caché. Mantener topes Fase 1/2 y global USD 8 (USD 10 solo con autorización expresa); recalcular tarifas antes de lotes. Los tests deterministas no tienen costo.
 7. **Gemini descartado (usuario, 2026-12-16):** no se usará Gemini en el laboratorio; solo `openrouter/openai/gpt-6-luna` (principal) y `openrouter/anthropic/claude-haiku-5.5` (juez, aún no usado). ADR-007 actualizado.
-8. **Fase 2 pendiente:** la integración local con LLM cubrió 8 escenarios Golden adaptados (extractos, 22 turnos); faltan escenarios restantes (GC02, GC05, GC12/GC13, GC29, GC30, etc.), persistencia de WM tras reinicio de proceso y flujos de derivación/pago (Fase 3). El juez LLM no se ha usado todavía.
+8. **Fase 2 pendiente:** integración local con LLM cubrió 18 escenarios Golden adaptados (extractos, 51 turnos) y persistencia de WM tras reinicio de proceso; faltan flujos de derivación/ticket/pago simulado (Fase 3), aislamiento multitenant/configuración dinámica (Fase 4), escenarios Golden restantes y juez LLM selectivo.
 
 ## 8. Próximos pasos
 
-1. Ampliar Fase 2 en local con los escenarios Golden restantes prioritarios (GC02, GC05, GC12/GC13, GC29, GC30, …) usando el mismo harness live (estimación y registro de costos por lote; tope global USD 8) y verificar persistencia de WM tras reinicio de proceso.
-2. Mantener el guard de visibilidad y los checks deterministas como bloqueantes; corregir/pulir el ruido semántico y de redacción observado si se repite.
-3. Preparar Fase 3 (tools/workflows deterministas de control comercial: derivación, crisis con alerta, pagos simulados, idempotencia) solo cuando se autorice/continúe el plan; no construir CRM completo.
+1. Continuar Fase 2 en local con escenarios Golden restantes prioritarios si el usuario lo autoriza, manteniendo estimación/registro de costos por lote y tope global USD 8.
+2. Mantener el guard de visibilidad y los checks deterministas como bloqueantes; pulir el ruido semántico/de redacción observado si se repite.
+3. Preparar Fase 3 (tools/workflows deterministas de control comercial: derivación/tickets, crisis con alerta, pagos simulados, idempotencia) solo cuando se autorice/continúe el plan; no construir CRM completo.
 4. Al cerrar cada sesión actualizar `HANDOFF.md`, `CAPABILITY_MATRIX.md`, `DISCOVERY_PLAN.md` y `DECISIONS.md`; commits/push directos a `main`.

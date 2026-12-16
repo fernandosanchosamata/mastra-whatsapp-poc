@@ -31,6 +31,8 @@ export interface ServiceFixture {
   publicName: string;
   active: boolean;
   categoryPrices: Partial<Record<InternalCategory, CategoryPrice>>;
+  /** Detalle público autorizado (p. ej. duración de sesión), si el tenant lo define. */
+  sessionDurationMinutes?: number;
 }
 
 export interface CatalogFixture {
@@ -118,6 +120,9 @@ export const CATALOG_FIXTURE: CatalogFixture = {
       categoryPrices: {
         senior: { price: 600 },
       },
+      // GOLDEN GC05: «Fixture adicional: duración de lenguaje y comunicación
+      // autorizada en el conocimiento de prueba». Valor sintético de laboratorio.
+      sessionDurationMinutes: 45,
     },
     {
       id: 'orientacion_vocacional',
@@ -195,6 +200,21 @@ export function formatPublicQuote(publicQuote: PublicQuote): string {
   return `${publicQuote.serviceName}: ${formatSoles(publicQuote.price)}${sessions}`;
 }
 
+/**
+ * Información pública de atención tomada de GOLDEN §1.1 (uso de prueba).
+ * En producción debe provenir de la configuración/conocimiento autorizado del tenant.
+ */
+export const PUBLIC_BUSINESS_INFO = {
+  address: 'Calle Yapura 212, Zamácola',
+  city: 'Arequipa',
+} as const;
+
+export function getPublicBusinessSummary(): string[] {
+  return [
+    `- Dirección de atención presencial: ${PUBLIC_BUSINESS_INFO.address}, ${PUBLIC_BUSINESS_INFO.city}.`,
+  ];
+}
+
 export type CategoryRequest = 'default' | 'cheaper' | 'more_experience';
 
 /**
@@ -204,26 +224,39 @@ export type CategoryRequest = 'default' | 'cheaper' | 'more_experience';
  */
 export function getPublicPriceSummary(catalog: CatalogFixture = CATALOG_FIXTURE): string[] {
   const lines: string[] = [];
+  const formatConditional = (price: number, sessions?: number): string => {
+    const suffix =
+      sessions === undefined ? '' : sessions === 1 ? ' (1 sesión)' : ` (${sessions} sesiones)`;
+    return `${formatSoles(price)}${suffix}`;
+  };
+
   for (const service of catalog.services) {
     if (!service.active) continue;
     const defaultCategory = selectCategory(service.id, 'default', catalog);
     const standard = resolveQuote(service.id, defaultCategory, catalog).publicQuote;
     lines.push(`- ${formatPublicQuote(standard)}`);
+    if (service.sessionDurationMinutes !== undefined) {
+      lines.push(
+        `  - ${service.publicName}: cada sesión dura ${service.sessionDurationMinutes} minutos.`,
+      );
+    }
 
     const cheaperCategory = selectCategory(service.id, 'cheaper', catalog);
     if (cheaperCategory !== defaultCategory) {
       const cheaper = resolveQuote(service.id, cheaperCategory, catalog).publicQuote;
       if (cheaper.price < standard.price) {
-        const sessions =
-          cheaper.sessions === undefined
-            ? ''
-            : cheaper.sessions === 1
-              ? ' (1 sesión)'
-              : ` (${cheaper.sessions} sesiones)`;
         lines.push(
-          `  - Solo si el cliente pide explícitamente una opción más económica: ${formatSoles(cheaper.price)}${sessions}`,
+          `  - Solo si el cliente pide explícitamente una opción más económica: ${formatConditional(cheaper.price, cheaper.sessions)}`,
         );
       }
+    }
+
+    const specialCategory = selectCategory(service.id, 'more_experience', catalog);
+    if (specialCategory !== defaultCategory) {
+      const special = resolveQuote(service.id, specialCategory, catalog).publicQuote;
+      lines.push(
+        `  - Solo si el cliente pide explícitamente un profesional de mayor especialización o el mejor servicio: ${formatConditional(special.price, special.sessions)}`,
+      );
     }
   }
   return lines;

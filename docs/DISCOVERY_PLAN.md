@@ -123,16 +123,17 @@ Selección inicial de 5–10 escenarios que cubren las capacidades de Fases 2–
 ### Fase 2 — Conversation Management
 
 **Estado (2026-12-16): en curso en local (autorización humana recibida).**
-- [x] Fixture de catálogo/políticas sintético y política determinista de categoría (`src/phase2/fixtures/catalog.ts`), con resumen público para prompts sin etiquetas internas.
+- [x] Fixture de catálogo/políticas sintético y política determinista de categoría (`src/phase2/fixtures/catalog.ts`), con resumen público para prompts sin etiquetas internas, dirección pública de GOLDEN §1.1 y duración sintética de lenguaje (fixture adicional GC05).
 - [x] Guard determinista de visibilidad de categorías internas (`src/phase2/guards/visibility.ts`).
 - [x] Contrato semántico ampliado (multi-intención, correcciones, ambigüedad, información faltante, crisis, referencias contextuales) sin tocar el baseline (`src/phase2/schemas/semantic.ts`).
 - [x] Working Memory Zod estricta con slots comerciales y rechazo de intenciones persistidas (`src/phase2/schemas/working-memory.ts`).
-- [x] `vitest@5.1.2` + `npm test`: 6 archivos / 47 tests deterministas en verde (catálogo, política, schema semántico, WM, visibilidad, scopes thread/resource con LibSQL y checks Golden GC04/GC07/GC26/GC29/GC30/GC42/GC45/GC46).
-- [x] Agentes locales de Fase 2 (`src/phase2/agents.ts`): Semantic Interpreter strict + agente comercial con Memory/Zod scope `thread` sobre LibSQL local; prueba viva `tests/phase2/live/phase2-live.test.ts` (gated por `PHASE2_LIVE=1`).
-- [x] Ejecución real con `gpt-6-luna`: **8 escenarios adaptados** (GC01/GC04/GC07/GC11/GC26/GC42/GC45/GC46), 22 turnos por pasada; ronda final **3/3 pasadas limpias** (~191–204 s wall), 0 fugas en 66 respuestas, WM sin estados obsoletos; 132 llamadas finales = 348,474 entrada (230,344 caché) / 34,620 salida ≈ **USD 0.0314** con caché (USD 0.0522 conservador). Acumulado Fase 2 live (~20 corridas) ≈ USD 0.083 con caché / USD 0.142 conservador; detalle en `CAPABILITY_MATRIX.md` §5.1.
-- [x] Hallazgos corregidos en la ampliación: GC04 sin repetir precio al proponer consulta regular; GC11 ofrecía `terapia_primer_paquete` S/600 ante «terapia conductual/TDAH» en vez de orientar a consulta regular S/90; tras ajustar prompts, 3/3 pasadas finales correctas.
+- [x] `vitest@5.1.2` + `npm test`: 7 archivos / 53 tests deterministas en verde (catálogo, política, schema semántico, WM, visibilidad, scopes thread/resource con LibSQL, persistencia de WM tras reinicio de proceso y checks Golden).
+- [x] Agentes locales de Fase 2 (`src/phase2/agents.ts`): Semantic Interpreter strict + agente comercial con Memory/Zod scope `thread` sobre LibSQL local; prueba viva `tests/phase2/live/phase2-live.test.ts` (gated por `PHASE2_LIVE=1`, filtro opcional `PHASE2_LIVE_ONLY`).
+- [x] Ejecución real con `gpt-6-luna`: **18 escenarios adaptados** (GC01, GC02, GC04, GC05, GC06, GC07, GC11, GC12, GC13, GC26, GC27, GC28, GC29, GC30, GC42, GC43, GC45, GC46), 51 turnos por pasada; ronda final **3/3 pasadas limpias** (435–515 s wall), 0 fugas en 153 respuestas, WM sin estados obsoletos; 306 llamadas finales = 1,139,007 entrada (1,022,413 caché) / 80,012 salida ≈ **USD 0.0619** con caché (USD 0.1539 conservador). Acumulado Fase 2 live (58 corridas con reporte, 2,952 llamadas) ≈ USD 0.7033 con caché / USD 1.4009 conservador; detalle en `CAPABILITY_MATRIX.md` §5.1.
+- [x] Hallazgos corregidos en la ampliación: GC05 lenguaje/pronunciación S/600 con duración 45 min sin trasladar 8 sesiones, consulta regular S/90 opcional sin presión y cita de nombre/costo al confirmar; GC02/GC13 dirección pública autorizada sin mapa; GC06 diferenciación evaluación/consulta; GC12 registro con revisión antes de pago sin reservar domingo; GC27/GC28/GC29/GC30 reglas de económica/máster/descuento no autorizado; GC13/GC11 extracción semántica de edad/destinatario; GC05 t5 aceptación explícita + solicitud de pago.
 - [x] Scopes `thread` vs `resource` evaluados con Memory nativa + LibSQL: ambos persisten y aíslan; se elige `thread` para estado conversacional de Fase 2 (ADR-013).
-- [ ] Ampliar a los escenarios Golden restantes (GC02, GC05, GC12/GC13, GC29, GC30, etc.), persistencia tras reinicio de proceso y flujos con derivaciones/pagos simulados (Fase 3).
+- [x] Persistencia de Working Memory tras reinicio de proceso verificada de forma determinista (proceso Node hijo independiente relee LibSQL con el mismo schema Zod).
+- [ ] Flujos con derivaciones/tickets/pagos simulados e idempotencia (Fase 3) y escenarios Golden restantes/juez LLM selectivo si se autoriza.
 - [ ] Solo investigar extractores/Observational Memory si aparece una brecha evidenciada (hasta ahora WM nativa cumple; no se requiere extractor propio).
 
 Tareas:

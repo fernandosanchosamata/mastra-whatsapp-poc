@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   CATALOG_FIXTURE,
+  PUBLIC_BUSINESS_INFO,
   formatPublicQuote,
   formatSoles,
+  getPublicBusinessSummary,
   getPublicPriceSummary,
   quote,
   resolveQuote,
@@ -94,8 +96,29 @@ describe('resumen público del catálogo para prompts', () => {
     expect(lines).toContain('- Paquete de evaluación psicológica: S/480 · 6 sesiones');
     expect(lines).toContain('  - Solo si el cliente pide explícitamente una opción más económica: S/450 (6 sesiones)');
     expect(lines).toContain('- Atención familiar y de pareja: S/150');
+    expect(lines).toContain(
+      '  - Solo si el cliente pide explícitamente un profesional de mayor especialización o el mejor servicio: S/90 (1 sesión)',
+    );
+    expect(lines).toContain('- Terapia: primer paquete: S/600 · 8 sesiones');
+    expect(lines).toContain(
+      '  - Solo si el cliente pide explícitamente un profesional de mayor especialización o el mejor servicio: S/640 (8 sesiones)',
+    );
+    expect(
+      lines.filter((line) => line.includes('mayor especialización') && line.includes('S/350')),
+    ).toEqual([]);
+    expect(lines).toContain('- Lenguaje y comunicación: S/600');
+    expect(lines).toContain('  - Lenguaje y comunicación: cada sesión dura 45 minutos.');
+    expect(lines).toContain('- Orientación vocacional: S/350');
     expect(text).not.toMatch(/junior|senior|master|máster/i);
     expect(lines.some((line) => line.includes('S/150 (') && line.includes('más económica'))).toBe(false);
+  });
+
+  it('incluye dirección pública autorizada sin etiquetas internas', () => {
+    const lines = getPublicBusinessSummary();
+    const text = lines.join('\n');
+    expect(PUBLIC_BUSINESS_INFO.address).toBe('Calle Yapura 212, Zamácola');
+    expect(text).toContain('Calle Yapura 212, Zamácola, Arequipa');
+    expect(text).not.toMatch(/junior|senior|master|máster/i);
   });
 });
 
