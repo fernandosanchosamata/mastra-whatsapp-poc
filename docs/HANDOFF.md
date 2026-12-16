@@ -1,20 +1,14 @@
 # Handoff — mastra-whatsapp-poc
 
-**Fecha:** 2026-12-15 · **Fase actual:** Fase 1 — smoke local completado; despliegue remoto (paso 1.6) bloqueado por falta de autenticación Cloudflare. **Siguiente:** autorización/login de Cloudflare para desplegar el Worker aislado y completar el smoke remoto.
+**Fecha:** 2026-12-16 · **Fase actual:** Fase 1 completada (smoke local + remoto) · **Siguiente:** decisión sobre CPU/plan efectivo de Workers y autorización para iniciar Fase 2.
 
 ## 1. Estado actual
 
 - Repositorio remoto GitHub (privado): `https://github.com/fernandosanchosamata/mastra-whatsapp-poc` — rama única `main`.
-- **Fase 0** cerrada y publicada (`71870e6`). Aprobación humana para iniciar Fase 1 recibida ("empieza con fase 1").
-- **Fase 1 local ejecutada** en `workers/cloudflare-smoke/` (Worker aislado, sin importar el baseline):
-  - Worker Hono + `@mastra/hono` (`MastraServer`) + `@mastra/cloudflare-d1` (`D1Store`) + `@mastra/memory` (historial y Working Memory Zod scope `thread`) + agente semántico con Structured Output Zod strict + tool determinista `lookup_test_price`.
-  - Endpoints `/api/*` y `/smoke/*` protegidos fail-closed (401 sin token/inválido; `SimpleAuth` adicional en `server.auth`); `/health` público sin datos.
-  - Modelo `openrouter/openai/gpt-6-luna` con `apiKey` explícita desde binding `OPENROUTER_API_KEY` (sin `process.env`).
-  - Smoke funcional local con `cf dev` (workerd + D1 local persistido en `workers/cloudflare-smoke/.cloudflare/state/`): historial 2+ turnos, Structured Output 2/2, WM Zod (tool y API directa) con persistencia tras reinicio, tool calling, auth.
-  - `npm run typecheck` y `npm run build` OK; `cf workers check` ejecutado (perfil local).
-  - Servidor `cf dev` detenido al cerrar la sesión.
-- **No desplegado en Cloudflare:** `cf auth whoami` devolvió `authenticated: false`. No se usó `--temporary-account` (requiere consentimiento explícito). No se habilitaron servicios pagos. No se tocaron recursos de clientes.
-- **Baseline sin modificar** (hashes SHA-256 abreviados verificados al cierre):
+- **Fase 0** cerrada y publicada (`71870e6`). **Fase 1** implementada, desplegada y verificada local y remotamente (commit `4e880ac` + cambios de corrección/documentación de esta sesión).
+- **Worker desplegado:** `cloudflare-smoke` en `https://cloudflare-smoke.fernandosanchosamata.workers.dev`, con D1 dedicada `cloudflare-smoke-db` (UUID `11124ca5-c7af-4d05-9beb-10b0a17fbf25`). Secretos `OPENROUTER_API_KEY` y `SMOKE_AUTH_TOKEN` cargados con `cf deploy --secrets-file .dev.vars` (valores nunca impresos ni commiteados).
+- **Cuenta Cloudflare:** login OAuth autorizado por el usuario en su cuenta propia. Se crearon **solo recursos nuevos dedicados**. No se modificaron los Workers existentes (`sensespsicologos`, `wa-sensespsicologos`, `wa-eraldo`, `saas-asistente-pilot`) ni las D1 existentes (`senses_bot_db`, `horizontes_bot_db`, `saas_asistente_pilot`). No se habilitaron servicios pagos.
+- **Baseline sin modificar** (hashes SHA-256 abreviados al cierre):
   - `src/mastra/agents/agent.ts` — `9BA89C0EDB30EBA4`
   - `src/mastra/agents/semantic-agent.ts` — `1DAF2CE9685E7DA0`
   - `src/mastra/index.ts` — `6841F69E4DE9588D`
@@ -24,99 +18,75 @@
 
 | Archivo | Acción | Contenido |
 |---|---|---|
-| `workers/cloudflare-smoke/cloudflare.config.ts` | Creado/editado | `defineConfig` con `compatibilityDate: "2026-10-19"`, `compatibilityFlags: ["nodejs_compat"]`, D1 `DB` (`cloudflare-smoke-db`), secrets `OPENROUTER_API_KEY` y `SMOKE_AUTH_TOKEN` |
-| `workers/cloudflare-smoke/src/env.ts` | Creado | Tipo `SmokeEnv` (`DB`, `OPENROUTER_API_KEY`, `SMOKE_AUTH_TOKEN`) |
-| `workers/cloudflare-smoke/src/mastra.ts` | Creado | `workingMemorySchema` (Zod), `semanticSchema` (Zod strict, enum de intenciones), tool `lookup_test_price`, `createMastra(env)` con `D1Store`, `Memory`, `smokeAgent`, `semanticAgent`, `SimpleAuth`, `logger: false` |
-| `workers/cloudflare-smoke/src/app.ts` | Creado | Hono + `MastraServer`, middleware auth fail-closed con comparación en tiempo constante, rutas `/smoke/chat`, `/smoke/structured`, GET/POST `/smoke/working-memory`, `/smoke/storage`, manejo de errores Zod/JSON (400) |
+| `workers/cloudflare-smoke/cloudflare.config.ts` | Creado | `compatibilityDate: "2026-10-19"`, `nodejs_compat`, D1 `DB` (`cloudflare-smoke-db`), secrets `OPENROUTER_API_KEY`/`SMOKE_AUTH_TOKEN` |
+| `workers/cloudflare-smoke/src/env.ts` | Creado | Tipo `SmokeEnv` |
+| `workers/cloudflare-smoke/src/mastra.ts` | Creado | WM Zod (`servicioActual`, `edadPaciente`, `motivosConsulta`), `semanticSchema` strict, tool `lookup_test_price`, `createMastra(env)` con `D1Store`, `Memory`, agentes y `SimpleAuth` |
+| `workers/cloudflare-smoke/src/app.ts` | Creado | Hono + `MastraServer`, auth fail-closed en `/api/*` y `/smoke/*`, rutas `/smoke/chat`, `/smoke/structured`, GET/POST `/smoke/working-memory`, `/smoke/storage`; filtro D1 excluye tablas internas `_cf_%` |
 | `workers/cloudflare-smoke/src/app-types.ts` | Creado | Tipo `SmokeHono` |
-| `workers/cloudflare-smoke/src/index.ts` | Reemplazado | Entry `ExportedHandler`: `/health` público; cache de promesa de `createApp(env)` por isolate con reset en error; 503 controlado si falla |
+| `workers/cloudflare-smoke/src/index.ts` | Reemplazado | Entry `ExportedHandler`; `/health` público; app Mastra con init perezoso por isolate (promesa cacheada, reset en error) |
 | `workers/cloudflare-smoke/README.md` | Creado | Comandos, endpoints, requisitos de secrets locales |
-| `workers/cloudflare-smoke/package.json` / `package-lock.json` | Creados | Dependencias: `@mastra/core@^1.89.0`, `@mastra/hono@^1.7.31`, `@mastra/memory@^1.44.0`, `@mastra/cloudflare-d1@^1.5.4`, `hono@^4.13.27`, `zod@^4.6.7`, `@cloudflare/workers-types@^5.20261214.1`; dev: `cf@^1.0.0-beta.21`, `vite@^8.3.0`, `@cloudflare/vite-plugin@2.0.3`, `typescript@^7.0.2` |
-| `workers/cloudflare-smoke/tsconfig.json`, `vite.config.ts`, `.gitignore`, `.dev.vars.example` | Creados/scaffold | `.gitignore` ignora `.dev.vars*` excepto `.dev.vars.example` |
-| `workers/cloudflare-smoke/.dev.vars` | Creado local (NO commit) | Copia local de `OPENROUTER_API_KEY` + `SMOKE_AUTH_TOKEN` generado (32 bytes aleatorios base64url, 43 chars); valores nunca impresos |
-| `docs/CAPABILITY_MATRIX.md` | Actualizado | Versión 1.1; estados/evidencia Fase 1; nueva §4 con evidencia local y métricas |
-| `docs/DECISIONS.md` | Actualizado | ADR-006 actualizada (Hono+cf+D1 aceptada local, deployer separado no evaluado); ADR-010 sobre lazy init, secrets por binding y auth en dos capas |
-| `docs/DISCOVERY_PLAN.md` | Actualizado | Estado Fase 1 por paso (1.1–1.7), presupuesto/consumo real, riesgo plan gratuito |
+| `workers/cloudflare-smoke/package.json` / `package-lock.json` | Creados | Dependencias fijadas de Mastra/Hono/D1/Zod/Cloudflare |
+| `workers/cloudflare-smoke/tsconfig.json`, `vite.config.ts`, `.gitignore`, `.dev.vars.example` | Creados | `.dev.vars*` ignorado salvo `.dev.vars.example`; `.cloudflare/` ignorado |
+| `docs/CAPABILITY_MATRIX.md` | Actualizado | v1.2; evidencia local+remota, CPU/plan, D1, costos |
+| `docs/DECISIONS.md` | Actualizado | ADR-006 y ADR-010 con validación remota y riesgos de CPU |
+| `docs/DISCOVERY_PLAN.md` | Actualizado | Fase 1 1.1–1.7 completada; presupuesto/consumo; riesgo CPU |
 | `docs/HANDOFF.md` | Actualizado | Este documento |
+| `AGENTS.md` | Actualizado | Estado Fase 1, comandos del Worker y próximo paso |
 
-> Nota: `workers/cloudflare-smoke/.cloudflare/` (bundle/estado/tipos) y `.dev.vars` existen solo en disco local y están ignorados por git.
+> `workers/cloudflare-smoke/.dev.vars` y `.cloudflare/` existen solo en disco local y están ignorados por git.
 
-## 3. Evidencia del smoke local (2026-12-15)
+## 3. Evidencia local (2026-12-15, `cf dev` + D1 local)
 
-Entorno: Windows, Node `v24.22.1`, `cf@1.0.0-beta.21`, `cf dev` local (workerd) en `http://localhost:5173`. Todos los datos/threads son sintéticos.
+- `npm run typecheck` y `npm run build` OK.
+- Auth: `/health` 200; `/api/agents` 401 sin token, 401 token inválido, 200 válido; `/smoke/storage` 401/200.
+- Historial: 2 hilos con 2+ turnos; recordó “Ana” y “Luis”, corrigió servicio; persistió tras reiniciar `cf dev` (`mastra_threads=2`, `mastra_messages=8`).
+- Structured Output Zod strict: 2/2 válidos con múltiples intenciones.
+- WM Zod scope `thread`: tool `updateWorkingMemory` (merge) y API directa; payload inválido 400; persistió tras reinicio.
+- Tool calling: `lookup_test_price` (consulta S/80; evaluación S/480) en 3 turnos.
+- Bundle: 26.2 MB sin comprimir / 6.0 MB gzip. `cf workers check` local: startup 1316 ms ventana / 485 ms activo. Latencia local con LLM: 1.84–4.89 s.
 
-### 3.1 Auth y protección
+## 4. Evidencia remota (2026-12-16, Cloudflare Workers + D1 remota)
 
-| Request | Resultado |
-|---|---|
-| `GET /health` | 200 `{"status":"ok","service":"cloudflare-smoke"}` |
-| `GET /api/agents` sin token | 401 |
-| `GET /api/agents` token inválido | 401 |
-| `GET /api/agents` token válido | 200 (agentes registrados) |
-| `GET /smoke/storage` sin token | 401 |
-| `GET /smoke/storage` token válido | 200 |
+- **Deploy:** `cf deploy --secrets-file .dev.vars` OK. Upload 25,627.99 KiB / gzip 5,850.11 KiB. **Worker Startup Time: 194 ms** (primer deploy) y **262 ms** (redeploy). Versiones: `68d0da3c-6663-4050-885a-b1ba46543e29` y `7f09837e-2c23-4fb5-9e19-c213ce33ba24`.
+- **Auth tras redeploy:** `/health` 200; `/api/agents` 401/401/200; `/smoke/storage` 401/200.
+- **Historial:** hilo `remote-hist-1`, 3 turnos; turno 2 recordó “Carla”; tras redeploy el turno 3 respondió “Evaluación, 9 años, Carla.”.
+- **Structured Output:** 2/2 válidos (`['saludar','consultar_precio','consultar_disponibilidad','agradecer']`; `['saludar','consultar_duracion','solicitar_pago','despedirse']`).
+- **WM Zod:** tool `updateWorkingMemory`; escritura directa `{servicioActual:'evaluacion', edadPaciente:9, motivosConsulta:['dificultades escolares']}`; payload inválido 400; WM intacta tras redeploy.
+- **Tool Calling:** `lookup_test_price` devolvió evaluación 480 PEN y se usó en la respuesta; `updateWorkingMemory` invocada.
+- **D1:** `cf d1 query` directo mostró tablas `mastra_*` y 1 thread / 6 messages / 0 resources. Se corrigió `/smoke/storage` para excluir `_cf_KV` (el filtro inicial devolvía 500).
+- **CPU / errores:** GraphQL `workersInvocationsAdaptive` en la ventana del smoke: **0 errores**, requests success; CPU por invocación observada ~2.3–565 ms (picos), P99 agregado ~152.7 ms. Esto **no permite asumir** que el plan Free (10 ms CPU/request) sea viable para carga sostenida. `cf accounts subscriptions get` solo mostró planes de zona; confirmar plan efectivo en dashboard antes de decidir.
+- **Latencias wall con LLM:** primer chat en frío ~17.1 s; siguientes ~5.0–11.4 s (red/modelo + D1 + orquestación).
+- **Costo LLM:** 12 requests HTTP (7 local + 5 remotos) / 19 steps; 13,527 tokens entrada + 1,347 salida = 14,874 totales; **≈ USD 0.0020** con tarifas 0.10/0.50 USD por millón. Muy por debajo del tope Fase 1 (USD 0.50) y global (USD 8).
 
-### 3.2 Capacidades (cada una ≥2 ejecuciones; estado en D1 consultado vía binding)
-
-- **Conversation History:** 2 hilos (`smoke-hist-1`, `smoke-hist-2`). Turno 2 del hilo 1 respondió `Ana`; turno 2 del hilo 2 respondió `Te llamas Luis y la consulta normal cuesta S/ 80 PEN.`; turno 3 tras reinicio del proceso respondió `Consulta normal; Luis.`.
-- **Structured Output Zod strict:** 2/2 válidos con `semanticSchema` (`valid:true`, `validationError:null`):
-  - `["saludar","consultar_precio","consultar_disponibilidad","agradecer"]`
-  - `["saludar","consultar_disponibilidad","consultar_duracion","consultar_precio","agradecer","despedirse"]`
-- **Working Memory Zod (scope `thread`):**
-  - Agente llamó tool `updateWorkingMemory` con `{servicioActual:'consulta'}` y luego `{servicioActual:'evaluacion'}` / corrección a `{servicioActual:'consulta normal'}` (merge conservó campos no mencionados).
-  - Escritura directa `POST /smoke/working-memory` en `smoke-hist-1`: `{servicioActual:'evaluacion', edadPaciente:9, motivosConsulta:['dificultades escolares']}` → lectura idéntica.
-  - Payload inválido (`edadPaciente:'nueve'`) → 400 por Zod.
-  - Escritura directa requiere que la thread exista (`Thread not found` si no); scope `resource` no se probó.
-- **Tool Calling:** `lookup_test_price` invocada 3 veces con resultados correctos (`consulta` → 80 PEN; `evaluacion` → 480 PEN) y usada en la respuesta final.
-- **D1:** `D1Store` auto-inicializó tablas `mastra_*`; tras reiniciar `cf dev`, `GET /smoke/storage` devolvió `mastra_threads=2`, `mastra_messages=8`, resto de tablas en 0; WM de ambos hilos persistió en metadata de thread. D1 no soporta observabilidad (sin trazas).
-- **Persistencia / reinicio:** se mató el proceso `cf dev` y se levantó de nuevo; datos y WM se leyeron intactos desde `.cloudflare/state/v3/d1`.
-
-### 3.3 Rendimiento / límites (local; remoto pendiente)
-
-- Bundle `cf build`: 54 archivos, 26,243,032 bytes sin comprimir (~26.2 MB), 5,990,487 bytes gzip (~6.0 MB). Chunks grandes: `execution-fence` ~5.79 MB, `worker-entry` ~3.94 MB, `dist` ~3.39 MB, `stream` ~2.47 MB, `routes` ~2.28 MB, `netlify` ~2.08 MB (dependencias/imports de Mastra server).
-- `cf workers check` local: ventana de perfil 1316 ms, tiempo activo 485 ms, GC 39 ms (aviso de la herramienta: perfil local no predice startup remoto).
-- `cf dev` listo en ~19 s (tooling local, no es startup del Worker).
-- Latencia por request con LLM (local): 4888, 1838, 2655, 4139, 2917, 3843, 4220 ms (dominada por red/modelo).
-- Límites documentados plan gratuito Cloudflare (2026-12-15): 100,000 req/día, **10 ms CPU por request**, 128 MB memoria, 50 subrequests, startup 1 s, Worker 64 MiB. Riesgo alto de CPU/startup para Mastra+Hono+Zod+D1; requiere medición remota y posiblemente Workers Paid (de pago; no habilitado).
-
-### 3.4 Costos LLM Fase 1
-
-- 7 requests HTTP con LLM / 11 steps del modelo (`openrouter/openai/gpt-6-luna`).
-- Tokens: 8,283 entrada + 927 salida = 9,210 totales.
-- Costo estimado con tarifas verificadas (USD 0.10/M in, USD 0.50/M out): **≈ USD 0.0013**. Gasto acumulado del proyecto: ≈ USD 0.0013 (tope Fase 1 USD 0.50; tope global USD 8).
-
-## 4. Comandos ejecutados (resumen)
+## 5. Comandos ejecutados (resumen)
 
 ```powershell
 # En workers/cloudflare-smoke
-npm run typecheck          # cf workers types && tsc -> OK
-npm run build              # cf build -> OK
+npm run typecheck
+npm run build
 cf workers check --outfile .cloudflare/worker-startup.cpuprofile
-npm run dev                # cf dev -> http://localhost:5173 (luego detenido)
-# Smoke HTTP con token leído de .dev.vars sin imprimirlo:
-#   POST /smoke/chat (hilo 1: 2 turnos; hilo 2: 2 turnos + turno 3 tras reinicio)
-#   POST /smoke/structured (2 ejecuciones)
-#   POST/GET /smoke/working-memory (éxito, inválido 400, lectura tras reinicio)
-#   GET /smoke/storage, GET/POST /api/agents (401/401/200), GET /health
-cf auth whoami             # authenticated: false
+npm run dev                      # local; detenido al cerrar
+cf d1 create --name cloudflare-smoke-db
+cf deploy --secrets-file .dev.vars --message "phase-1-smoke-local"
+cf deploy --secrets-file .dev.vars --message "phase-1-smoke-remote-fix"
+cf d1 query 11124ca5-c7af-4d05-9beb-10b0a17fbf25 --sql "SELECT ..."
+cf auth whoami
 ```
 
-Notas: `cf dev` no acepta `--local` ni `--persist-to` (ya es local por defecto y persiste en `.cloudflare/state/`). No se ejecutó `cf deploy`.
+Smoke HTTP remoto con token leído de `.dev.vars` sin imprimirlo: health, `/api/agents` (401/401/200), `/smoke/storage` (401/200), `/smoke/chat` (3 turnos), `/smoke/structured` (2), GET/POST `/smoke/working-memory` (éxito, inválido 400, lectura tras redeploy). La consulta de CPU se hizo vía API GraphQL de Cloudflare con el token OAuth local, sin imprimirlo ni commitearlo.
 
-## 5. Bloqueos y decisiones pendientes
+## 6. Bloqueos y decisiones pendientes
 
-1. **Deploy remoto (paso 1.6) bloqueado:** falta autenticación Cloudflare (`cf auth whoami` → `authenticated: false`). Opciones que requieren autorización humana explícita:
-   - Iniciar sesión en cuenta Cloudflare propia/autorizada (`cf auth login` o perfil/token seguro proporcionado por el usuario) y autorizar la creación de un Worker aislado (`cloudflare-smoke`) + D1 dedicada (`cloudflare-smoke-db`) con secrets cargados por CLI. No usar recursos de clientes ni servicios pagos.
-   - O aceptar explícitamente `cf deploy --temporary-account` (cuenta temporal de 60 min; no persistente).
-2. **Riesgo plan gratuito:** CPU 10 ms/request y startup 1 s; medir en deploy remoto. Si excede, decidir si se autoriza Workers Paid (~USD 5/mes) o se evalúa alternativa (otro runtime/storage).
-3. **Working Memory scope `resource` en D1:** no probado; docs no listan D1 como adaptador con merge atómico. Mantener scope `thread` (con namespacing de tenant en Fase 4) hasta evidencia.
-4. **Observabilidad en Workers:** D1 no soporta trazas; smoke usa `logger:false` y métricas de `generate`. Si se requiere trazas/costos persistidos, evaluar composite storage/exporter externo (sin habilitar servicios pagos sin autorización).
-5. **`@mastra/deployer-cloudflare@1.3.3`:** existe en npm (peer wrangler ^4, core >=1.86) pero no se instaló/evaluó; la vía Hono + `cf` + D1 es la elegida para el smoke. Revisar solo si se necesita automatizar deploy.
-6. **Presupuesto:** gasto real mínimo (≈ USD 0.0013). Mantener tope Fase 1 USD 0.50 y global USD 8 (USD 10 solo con autorización expresa); recalcular tarifas antes de lotes.
+1. **CPU / plan efectivo:** los picos de CPU observados superan el límite Free de 10 ms/request; el plan efectivo no quedó expuesto por la CLI. Confirmar en el dashboard si la cuenta tiene Workers Paid. Si no, **no asumir viabilidad** para carga sostenida; decidir entre optimizar bundle/imports/rutas, solicitar Workers Paid (pago, requiere autorización expresa) o evaluar alternativa de runtime/storage.
+2. **Working Memory scope `resource` en D1:** no probado; se usó scope `thread` con persistencia verificada. Mantener `thread` + namespacing de tenant hasta evidencia.
+3. **Observabilidad:** D1 no soporta trazas; smoke usa `logger: false` y métricas devueltas por `generate`. CPU/errores se consultaron externamente con GraphQL. Si se requieren trazas/costos persistidos, evaluar composite storage/exporter externo.
+4. **`@mastra/deployer-cloudflare@1.3.3`:** existe en npm (peer wrangler ^4, core >=1.86) pero no se instaló/evaluó; `cf deploy` + Worker propio funcionó. Revisar solo si se necesita automatizar el despliegue.
+5. **Recursos de prueba desplegados:** `cloudflare-smoke` y `cloudflare-smoke-db` quedan activos para revisión. Limpieza (requiere confirmación): `cf workers delete cloudflare-smoke` y `cf d1 delete cloudflare-smoke-db`.
+6. **Presupuesto:** gasto real ≈ USD 0.0020. Mantener topes Fase 1 USD 0.50 y global USD 8 (USD 10 solo con autorización expresa); recalcular tarifas antes de lotes.
 
-## 6. Próximos pasos
+## 7. Próximos pasos
 
-1. Obtener autorización/login Cloudflare para el paso 1.6 y desplegar el Worker aislado con D1 y secrets; ejecutar smoke remoto (auth, historial, structured, WM, tool, persistencia) y medir CPU/startup/duración reales.
-2. Cerrar documentación de Fase 1 con evidencia remota (o registrar no-go si el plan gratuito/límites no permiten viabilidad) y decidir sobre Workers Paid/alternativa.
-3. No iniciar Fase 2 (tests/evals Golden) hasta cerrar o decidir el bloqueo de Fase 1, según el flujo de puertas de fase.
+1. Revisar plan efectivo de Workers y decidir viabilidad para carga sostenida (CPU). Documentar decisión en `DECISIONS.md`/`CAPABILITY_MATRIX.md`.
+2. Con Fase 1 cerrada, solicitar autorización humana para iniciar **Fase 2** (conversation management, fixtures sintéticos, WM/slot filling y contrato semántico) según `docs/DISCOVERY_PLAN.md` §7 y `docs/EVAL_SPECIFICATION.md`.
+3. Si se inicia Fase 2: tests deterministas primero, presupuesto/registro de costos por lote, sin persistir intenciones en WM, sin tocar `GOLDEN_CONVERSATIONS.md` sin autorización.
 4. Al cerrar cada sesión actualizar `HANDOFF.md`, `CAPABILITY_MATRIX.md`, `DISCOVERY_PLAN.md` y `DECISIONS.md`; commits/push directos a `main`.

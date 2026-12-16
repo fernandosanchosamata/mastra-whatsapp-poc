@@ -74,9 +74,9 @@ Selección inicial de 5–10 escenarios que cubren las capacidades de Fases 2–
 - **GC35 / GC36 / GC37 / GC39**: revisión de pago y post-pago → Fase 3 con fixtures de comprobantes.
 - **GC40 / GC41 / GC43**: continuidad, atención humana, crisis por violencia → Fase 5 como regresión crítica (GC43 idealmente bloqueante).
 
-## 6. Fase 1 — Cloudflare Workers (smoke local ejecutado 2026-12-15; despliegue remoto pendiente)
+## 6. Fase 1 — Cloudflare Workers (smoke local y remoto completados 2026-12-15/16)
 
-> **Estado Fase 1 (2026-12-15):** pasos 1.1–1.5 y 1.7 (local) completados; 1.6 **bloqueado** por falta de cuenta/autenticación Cloudflare autorizada (`cf auth whoami` → `authenticated: false`; no se usó `--temporary-account`). Evidencia y mediciones en `CAPABILITY_MATRIX.md` §4 y `HANDOFF.md`; decisión en `DECISIONS.md` ADR-006/ADR-010.
+> **Estado Fase 1 (2026-12-16):** pasos 1.1–1.7 completados. Worker `cloudflare-smoke` desplegado en cuenta propia autorizada (`https://cloudflare-smoke.fernandosanchosamata.workers.dev`) con D1 remota `cloudflare-smoke-db` y secrets por CLI. Evidencia y mediciones en `CAPABILITY_MATRIX.md` §4 y `HANDOFF.md`; decisión en `DECISIONS.md` ADR-006/ADR-010. Riesgos abiertos: CPU/plan efectivo (picos de CPU muy por encima de 10 ms), WM scope `resource` no probado y observabilidad no persistida en D1.
 
 ### 6.1 Hallazgos que condicionan el plan
 
@@ -100,13 +100,13 @@ Selección inicial de 5–10 escenarios que cubren las capacidades de Fases 2–
 
 | Paso | Tarea | Evidencia / criterio de aceptación | Estado 2026-12-15 |
 |---|---|---|---|
-| 1.1 | Verificar autorización, cuenta Cloudflare de prueba y alcance de gasto; respaldar baseline | Confirmación humana registrada en `HANDOFF.md`; sin cambios en recursos existentes | Aprobación humana recibida; baseline con hashes sin cambios; cuenta Cloudflare aún sin autenticar |
+| 1.1 | Verificar autorización, cuenta Cloudflare de prueba y alcance de gasto; respaldar baseline | Confirmación humana registrada en `HANDOFF.md`; sin cambios en recursos existentes | Aprobación humana recibida; baseline con hashes sin cambios; login OAuth en cuenta propia autorizado; se crearon solo recursos nuevos dedicados (`cloudflare-smoke`, `cloudflare-smoke-db`) sin tocar Workers/D1 existentes |
 | 1.2 | Instalar dependencias mínimas con versiones fijadas (`@mastra/hono`, `hono@4`, `@mastra/cloudflare-d1`, `@cloudflare/workers-types`, `cf` CLI) | `package.json`/lock actualizado; build local OK | Hecho en `workers/cloudflare-smoke/`; typecheck y `cf build` OK |
-| 1.3 | Crear worker de smoke con D1 local (`npx cf dev`), agente mínimo + OpenRouter + Memory (historial + WM con schema Zod) + tool trivial + endpoint autenticado | `/api/agents` responde solo autenticado; generación con `openrouter/openai/gpt-6-luna` funciona | Hecho; `cf dev` local con D1 local (nota: `cf dev` rechaza `--local`/`--persist-to`; ya es local por defecto y persiste en `.cloudflare/state/`) |
-| 1.4 | Smoke funcional: Conversation History (2+ turnos), Structured Output Zod, Working Memory Zod (lectura/actualización y persistencia), Tool Calling (tool de prueba determinista), reinicio/reuso de isolate | Respuestas y estado en D1 verificados con queries; cada capacidad pasa en al menos 2 ejecuciones | Completado localmente: 2 hilos, 2/2 structured output, WM Zod directa + tool + persistencia tras reinicio, tool calling 3 turnos, auth 401/200 |
-| 1.5 | Medir CPU/duración/startup, tamaño del bundle y consumo del plan gratuito; probar `cf workers check` o perfilado equivalente; minificar y aplicar stub de TypeScript si aplica | Registro de tiempos, tamaño y límites observados en `CAPABILITY_MATRIX.md`/`HANDOFF.md`; identificar si el plan gratuito es viable o hay bloqueo | Parcial: bundle 26.2 MB / 6.0 MB gzip; `cf workers check` local 1316 ms ventana / 485 ms activo; riesgo plan gratuito 10 ms CPU/request; CPU/startup remotos pendientes de deploy |
-| 1.6 | Desplegar Worker aislado en Cloudflare y ejecutar smoke remoto con secrets | URL de prueba documentada (sin secrets); endpoints protegidos; D1 remota con datos sintéticos | **Bloqueado**: `cf auth whoami` sin autenticar; no se desplegó ni usó cuenta temporal |
-| 1.7 | Documentar incompatibilidades (especialmente observabilidad, WM resource scope, dependencias) y decisión de arquitectura | Matriz y ADR actualizados; recomendación para Fases 2–4 | Documentado localmente en `CAPABILITY_MATRIX.md`, `DECISIONS.md`, `HANDOFF.md`; completar tras 1.6 |
+| 1.3 | Crear worker de smoke con D1 local (`npx cf dev`), agente mínimo + OpenRouter + Memory (historial + WM con schema Zod) + tool trivial + endpoint autenticado | `/api/agents` responde solo autenticado; generación con `openrouter/openai/gpt-6-luna` funciona | Hecho local y remoto; `cf dev` local (nota: `--local`/`--persist-to` no soportados, ya es local y persiste en `.cloudflare/state/`); deploy con `cf deploy --secrets-file` |
+| 1.4 | Smoke funcional: Conversation History (2+ turnos), Structured Output Zod, Working Memory Zod (lectura/actualización y persistencia), Tool Calling (tool de prueba determinista), reinicio/reuso de isolate | Respuestas y estado en D1 verificados con queries; cada capacidad pasa en al menos 2 ejecuciones | Completado local (2 hilos/3 turnos) y remoto (3 turnos, 2/2 structured, WM directa+tool, 400 inválido, tool calling 2 turnos); persistencia tras reinicio local y redeploy remoto; auth 401/200; D1 verificada con `cf d1 query` |
+| 1.5 | Medir CPU/duración/startup, tamaño del bundle y consumo del plan gratuito; probar `cf workers check` o perfilado equivalente; minificar y aplicar stub de TypeScript si aplica | Registro de tiempos, tamaño y límites observados en `CAPABILITY_MATRIX.md`/`HANDOFF.md`; identificar si el plan gratuito es viable o hay bloqueo | Completado: bundle 25.6 MB upload / 5.85 MB gzip; startup remoto 194–262 ms; GraphQL registró 0 errores y CPU ~2.3–565 ms por invocación (picos); plan efectivo no expuesto por CLI → validar Free/Paid |
+| 1.6 | Desplegar Worker aislado en Cloudflare y ejecutar smoke remoto con secrets | URL de prueba documentada (sin secrets); endpoints protegidos; D1 remota con datos sintéticos | **Completado**: `https://cloudflare-smoke.fernandosanchosamata.workers.dev`; D1 `cloudflare-smoke-db`; secrets por `--secrets-file`; smoke remoto OK |
+| 1.7 | Documentar incompatibilidades (especialmente observabilidad, WM resource scope, dependencias) y decisión de arquitectura | Matriz y ADR actualizados; recomendación para Fases 2–4 | Completado local+remoto en `CAPABILITY_MATRIX.md`, `DECISIONS.md`, `HANDOFF.md`; quedan decisiones de CPU/plan y scope `resource` |
 
 ### 6.4 Criterios de aceptación / no-go de Fase 1
 
@@ -114,9 +114,9 @@ Selección inicial de 5–10 escenarios que cubren las capacidades de Fases 2–
 
 **No-go / bloqueo:** dependencia nativa no soportada en workerd sin workaround razonable; startup/CPU excede límites del plan gratuito con el stack mínimo; D1 no soporta el dominio de memoria requerido; imposibilidad de proteger endpoints sin costo. En tal caso registrar hallazgo y evaluar alternativa (p. ej. storage remoto compatible) antes de continuar.
 
-**Presupuesto Fase 1 (LLM):** ~20 llamadas de humo ≈ USD 0.01–0.05; tope de fase USD 0.50. Sin servicios de pago de Cloudflare. Consumo real smoke local: 7 requests / 11 steps ≈ USD 0.0013.
+**Presupuesto Fase 1 (LLM):** ~20 llamadas de humo ≈ USD 0.01–0.05; tope de fase USD 0.50. Sin servicios de pago de Cloudflare. Consumo real smoke local+remoto: 12 requests / 19 steps ≈ USD 0.0020.
 
-**Estado de cierre (2026-12-15):** éxito local en 1.1–1.5/1.7 (workerd + D1 local); **no-go temporal solo por 1.6** (sin cuenta Cloudflare autenticada). Riesgos a validar en deploy remoto: CPU de 10 ms/request y startup de 1 s del plan gratuito frente a bundle de 6 MB gzip y orquestación Mastra; si no cumple, evaluar Workers Paid (requiere autorización) o alternativa de entorno/storage.
+**Estado de cierre (2026-12-16):** **Fase 1 completada** (1.1–1.7), Worker desplegado y smoke remoto OK con 0 errores en métricas consultadas. Riesgo principal: CPU por invocación observada hasta ~565 ms y plan efectivo no confirmado; el límite Free de 10 ms/request no puede asumirse viable para carga sostenida. Si se requiere Workers Paid, pedir autorización expresa; alternativa: optimizar bundle/imports, separar rutas o evaluar otro runtime/storage. Observabilidad persistida en D1 sigue no soportada.
 
 ## 7. Fases 2–5 (plan resumido y criterios)
 
@@ -202,7 +202,7 @@ Supuestos conservadores (a recalibrar con el primer smoke real):
 
 Notas:
 - Los tokens de razonamiento facturados (si aplican), reintentos, prompts largos y caché alteran la estimación; recalcular con uso real tras el smoke y cada lote.
-- Gasto actual de LLM del proyecto: **USD 0** en Fase 0; **≈ USD 0.0013 estimados** en Fase 1 (7 requests HTTP / 11 steps, 9,210 tokens totales; ver `CAPABILITY_MATRIX.md` §4) al cierre del smoke local del 2026-12-15.
+- Gasto actual de LLM del proyecto: **USD 0** en Fase 0; **≈ USD 0.0020 estimados** en Fase 1 local+remoto (12 requests HTTP / 19 steps, 14,874 tokens totales; ver `CAPABILITY_MATRIX.md` §4) al cierre del smoke remoto del 2026-12-16.
 - Controles: tope de pasos por llamada (propuesta: agente ≤8, intérprete 1), límite de tokens de salida, ≤1 reintento por llamada, estimación previa por lote, registro de tokens/costo/latencia y detención automática al llegar a USD 8 (o al sub-límite de fase).
 
 ## 10. Revisión solicitada antes de Fase 1

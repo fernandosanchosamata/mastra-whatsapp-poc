@@ -38,3 +38,11 @@ Todos los endpoints `/api/*` y `/smoke/*` requieren `Authorization: Bearer <SMOK
 ## Modelo
 
 `openrouter/openai/gpt-6-luna` con API key explícita desde el binding `OPENROUTER_API_KEY` (no `process.env`). Solo datos sintéticos.
+
+## Despliegue de prueba Fase 1
+
+- Worker: `cloudflare-smoke` → `https://cloudflare-smoke.fernandosanchosamata.workers.dev`
+- D1: `cloudflare-smoke-db`
+- Secrets: cargados con `cf deploy --secrets-file .dev.vars` (nunca commitear `.dev.vars`).
+- Smoke remoto verificado el 2026-12-16: auth 401/200, historial 3 turnos, Structured Output 2/2, WM Zod + persistencia tras redeploy, tool calling, D1 con 1 thread / 6 messages, 0 errores en métricas consultadas. Startup remoto 194–262 ms.
+- Riesgo pendiente: CPU por invocación con picos > 10 ms; confirmar plan efectivo de Workers antes de asumir viabilidad del plan Free.
