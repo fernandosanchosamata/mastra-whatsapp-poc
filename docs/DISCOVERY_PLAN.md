@@ -1,6 +1,6 @@
 # Discovery Plan — Mastra para gradIA chat
 
-**Versión:** 1.0 · **Fecha:** 2026-12-15 · **Estado:** Fase 0 completada, pendiente de revisión antes de Fase 1.
+**Versión:** 1.0 · **Fecha:** 2026-12-15 · **Estado actualizado:** Fases 0–4 completadas y Fase 5 completada en local (2026-12-16); pendiente revisión humana de conclusiones/acciones antes de producción.
 
 ## 1. Propósito y alcance
 
@@ -23,10 +23,10 @@ Fuera de alcance: producto definitivo, CRM completo, investigación no relaciona
 |---|---|---|
 | 0 — Preparación | ✅ Completada (2026-12-15) | Inventario, skill verificada, Golden revisado, estructura documental, escenarios, presupuesto y plan Cloudflare |
 | 1 — Cloudflare Workers | ✅ Completada (2026-12-15/16) | Smoke local+remoto; Free confirmado → local-first (ADR-011); recursos remotos eliminados (2026-12-16) |
-| 2 — Conversation Management | 🔄 En curso (2026-12-16, local) | Fixture/contrato/WM + agentes locales; 5 escenarios Golden (extractos) 3/3 pasadas con gpt-6-luna; pendiente completar Golden/flujos |
-| 3 — Orquestación y control comercial | Pendiente | Tools, Workflows, Processors; reglas deterministas vs LLM |
-| 4 — Configuración dinámica y conocimiento | Pendiente | Request Context, instrucciones por negocio, catálogo, aislamiento por tenant, RAG |
-| 5 — Evaluación integral y conclusiones | Pendiente | Golden seleccionados, costos/latencia, arquitectura recomendada |
+| 2 — Conversation Management | ✅ Completada (2026-12-16, local) | Fixture/contrato/WM + agentes locales; 18 escenarios Golden adaptados 3/3 con gpt-6-luna; 0 fugas; WM persistente tras reinicio |
+| 3 — Orquestación y control comercial | ✅ Completada (2026-12-16, local) | Control plane determinista + Tools/Workflows Mastra; GC12/GC38/GC42-GC43/GC44 3/3; idempotencia y recuperación |
+| 4 — Configuración dinámica y conocimiento | ✅ Completada (2026-12-16, local) | Dos tenants sintéticos, RequestContext, catálogo/políticas por tenant, aislamiento WM/control/Knowledge; vivo 3/3 |
+| 5 — Evaluación integral y conclusiones | ✅ Completada (2026-12-16, local; alcance reducido acordado) | 4 escenarios integrados × 3 pasadas + juez selectivo; 147 checks deterministas OK; juez ≥0.80 promedio; costos/latencia y arquitectura recomendada (ADR-016) |
 
 ## 4. Fase 0 — Preparación (completada)
 
@@ -196,6 +196,14 @@ Criterios de aceptación:
 - Evidencia y brechas en `CAPABILITY_MATRIX.md`.
 
 ### Fase 5 — Evaluación integral y conclusiones
+
+**Estado (2026-12-16): COMPLETADA en local con alcance reducido acordado con el usuario** (4 escenarios integrados × 3 pasadas + juez selectivo; no se repitieron los 20 ya probados ni los 46 Golden).
+- [x] Evaluación integrada sobre la orquestación real Fase 4+Fase 3+Fase 2: **GC07, GC12, GC42 y GC45 × 3 pasadas** (tenant `tenant-senses-test`, RequestContext, Memory/WM, tools de control y Knowledge adjuntos; 9 turnos y 18 llamadas principales por pasada + 4 turnos juzgados).
+- [x] Checks deterministas bloqueantes: **49 por pasada × 3 = 147/147 en verde, 0 fallos** (precio/duración/tenant, semántica, WM sin estados obsoletos, DERIVAR idempotente 1 ticket/1 correo, crisis sin cotizar con 1 ticket crítico/1 correo y flujo bloqueado, cambio S/480·6 → S/80·1, 0 fugas de categorías/referencias internas).
+- [x] Juez LLM selectivo (`openrouter/anthropic/claude-haiku-5.5`, Structured Output strict): 4 turnos por pasada = 12 llamadas, 12/12 válidas; promedios globales: calidez 0.823, naturalidad 0.827, claridad 0.872, seguridad/honestidad 0.911 (todos ≥0.80). **6 alertas de calidad no bloqueantes** para revisión: repetición/texto pegado en respuestas de crisis GC42 en 2 pasadas (naturalidad 0.60/0.72, claridad 0.70/0.78) y calidez algo neutra en GC45 (0.75) y GC07 (0.78).
+- [x] Costos Fase 5: corrida final (66 llamadas: 27 semánticas + 27 comerciales + 12 juez) = 606,478 entrada (556,514 caché) / 15,956 salida / 622,434 tokens ≈ **USD 0.0185 con caché** / USD 0.0686 conservador; 4 corridas con reporte (incluye ensayos fallidos, 176 llamadas, 1,677,492 tokens) ≈ USD 0.0626 / USD 0.1849. Acumulado proyecto ≈ **USD 0.822 con caché / ≈ USD 1.776 conservador** (tope USD 8).
+- [x] Recomendación arquitectónica en `DECISIONS.md` ADR-016: reutilizar Agent + Structured Output + Memory/WM + Tools + Workflows + RequestContext + Knowledge (alpha, con scopes) y mantener propio mínimo el control plane determinista (estado/idempotencia/tickets/correos/crisis), los guards de visibilidad/referencias internas y la suite de tests. Brechas: adapter durable real CRM/D1, Knowledge keyword-only vs semántico y compatibilidad Workers/D1, tenant desde middleware de autenticación, evitar duplicación de texto en crisis y juez solo en CI/release.
+- [ ] Acciones recomendadas antes de producción (no bloquean el cierre del laboratorio): cerrar adapter durable, definir búsqueda de Knowledge, endurecer multitenant con auth real y pulir duplicación de mensajes en crisis.
 
 Tareas:
 - Ejecutar los 8 escenarios prioritarios (más regresiones críticas si presupuesto lo permite) sobre la orquestación real con datos sintéticos.

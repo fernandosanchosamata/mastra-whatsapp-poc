@@ -9,6 +9,7 @@ src/mastra/public/
 .phase2/
 .phase3/
 .phase4/
+.phase5/
 *.db
 *.db-*
 .netlify

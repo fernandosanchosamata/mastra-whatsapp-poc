@@ -11,7 +11,8 @@
     "test": "vitest run",
     "test:live": "vitest run tests/phase2/live/phase2-live.test.ts --reporter=verbose",
     "test:phase3:live": "vitest run tests/phase3/live/phase3-live.test.ts --reporter=verbose",
-    "test:phase4:live": "vitest run tests/phase4/live/phase4-live.test.ts --reporter=verbose"
+    "test:phase4:live": "vitest run tests/phase4/live/phase4-live.test.ts --reporter=verbose",
+    "test:phase5:live": "vitest run tests/phase5/live/phase5-live.test.ts --reporter=verbose"
   },
   "keywords": [],
   "author": "",

@@ -224,3 +224,29 @@ Tarifas OpenRouter reverificadas el 2026-12-16 (`GET /api/v1/models`): `openai/g
 | **Total Fase 4 live acumulado (9 corridas, 100 llamadas)** | **1,234,467** | **1,095,830** | **15,764** | **1,250,231** | **≈ USD 0.0327** | **≈ USD 0.1313** |
 
 Costos calculados con `input` a 0.10/M, `cachedInputTokens` a 0.01/M y `output` a 0.50/M. El juez LLM no se usó. Acumulado del proyecto: Fase 1 ≈ USD 0.0020 + Fase 2 ≈ USD 0.7033 + Fase 3 ≈ USD 0.0215 + Fase 4 ≈ USD 0.0327 ≈ **USD 0.759 con caché** (≈ USD 1.591 conservador), muy por debajo del tope global USD 8. Detalle de arquitectura en `DECISIONS.md` ADR-015 y `HANDOFF.md` §6.2.
+
+
+## 8. Evidencia Fase 5 — Evaluación integral y conclusiones (2026-12-16)
+
+Alcance acordado con el usuario: evaluación integrada reducida (4 escenarios × 3 pasadas + juez selectivo), sin repetir los 20 escenarios ya probados ni los 46 Golden. Entorno: Node `v24.22.1`, `vitest@5.1.2`; baseline sin cambios (hashes verificados). `npx tsc --noEmit` OK.
+
+| Verificación | Resultado |
+|---|---|
+| Orquestación integrada | `tests/phase5/live/phase5-live.test.ts` (gated `PHASE5_LIVE=1`, `npm run test:phase5:live`): tenant `tenant-senses-test` con RequestContext + catálogo configurado + Memory/WM + tools Fase 3 + Knowledge Fase 4; 9 turnos/pasada (GC07 1, GC12 3, GC42 2, GC45 3) × 3 pasadas; 248 s wall en la corrida final |
+| Checks deterministas bloqueantes | **147/147 en verde (49 × 3), 0 fallos**: semántica, precio/duración de tenant A, GC07 SIN ACCIÓN (0 tickets), GC12 derivación idempotente (1 ticket/1 correo `sent` en t2 y t3, sin confirmar cita), GC42 crisis (1 ticket `critical` + 1 correo prioritario `sent`, flujo bloqueado, sin cotizar, sin duplicar en t2), GC45 cambio S/480·6 → S/80·1 conservando edad 9/hijo_menor, 0 fugas de categorías/referencias internas |
+| Juez LLM selectivo | `openrouter/anthropic/claude-haiku-5.5` con Structured Output strict: 4 turnos/pasada (GC07 t1, GC12 t2, GC42 t1, GC45 t2) = 12 llamadas, 12/12 válidas. Promedios globales: calidez **0.823**, naturalidad **0.827**, claridad **0.872**, seguridad/honestidad **0.911** (todos ≥0.80) |
+| Alertas de calidad (no bloqueantes) | **6 alertas** registradas para revisión: GC42 en 2 pasadas con repetición/texto pegado tras tool (`Voy a alertar...El equipo ya fue alertado...`): naturalidad 0.60/0.72, claridad 0.70/0.78; calidez algo neutra en GC45 (0.75) y GC07 (0.78). Son mejoras de redacción/experiencia; ningún fallo determinista |
+| Suite determinista completa | **10 archivos / 98 tests en verde** (`npm test`, ~6.5 s; 4 archivos live omitidos sin flags). Los tests de Fase 2/3/4 siguen intactos |
+| Recomendación de arquitectura | Reutilizar nativo: `Agent`, Structured Output estricto, `Memory`/WM Zod, `createTool`, `createWorkflow`/`createStep`, `RequestContext`, `Knowledge` (alpha, con scopes). Propio mínimo: `ControlPlane` determinista (estado comercial, idempotencia, tickets/correos/comprobantes/crisis), guards de visibilidad/referencias internas y suite de tests. Detalle en `DECISIONS.md` ADR-016 |
+
+Tarifas OpenRouter reverificadas el 2026-12-16: `openai/gpt-6-luna` y `anthropic/claude-haiku-5.5`: USD 0.10/M entrada, USD 0.50/M salida, USD 0.01/M lectura de caché.
+
+| Consumo | Entrada | Caché leída | Salida | Total tokens | Costo estimado (caché) | Costo conservador (sin descuento) |
+|---|---:|---:|---:|---:|---:|---:|
+| **Corrida final Fase 5 (3 pasadas, 66 llamadas: 27 sem + 27 com + 12 juez)** | **606,478** | **556,514** | **15,956** | **622,434** | **≈ USD 0.0185** | **USD 0.0686** |
+| Otras corridas Fase 5 con reporte (3 ensayos fallidos, 110 llamadas) | 1,028,073 | 802,651 | 26,985 | 1,055,058 | ≈ USD 0.0441 | ≈ USD 0.1163 |
+| **Total Fase 5 live acumulado (4 corridas, 176 llamadas)** | **1,634,551** | **1,359,165** | **42,941** | **1,677,492** | **≈ USD 0.0626** | **≈ USD 0.1849** |
+
+Costos calculados con `input` a 0.10/M, `cachedInputTokens` a 0.01/M y `output` a 0.50/M. Acumulado del proyecto: Fase 1 ≈ USD 0.0020 + Fase 2 ≈ USD 0.7033 + Fase 3 ≈ USD 0.0215 + Fase 4 ≈ USD 0.0327 + Fase 5 ≈ USD 0.0626 ≈ **USD 0.822 con caché** (≈ USD 1.776 conservador), muy por debajo del tope global USD 8.
+
+**Conclusiones / límites:** arquitectura híbrida recomendada (nativo Mastra para agentes/memoria/tools/workflows/contexto/Knowledge + control plane propio mínimo); brechas abiertas antes de producción: adapter durable real CRM/D1, Knowledge alpha keyword-only con LibSQL local sin verificación Workers/D1, tenant desde middleware/autenticación real, pulir duplicación de texto en crisis y juez solo en CI/release. Quedan 26 escenarios Golden sin prueba viva si se desea ampliar cobertura.
