@@ -45,4 +45,4 @@ Todos los endpoints `/api/*` y `/smoke/*` requieren `Authorization: Bearer <SMOK
 - D1: `cloudflare-smoke-db`
 - Secrets: cargados con `cf deploy --secrets-file .dev.vars` (nunca commitear `.dev.vars`).
 - Smoke remoto verificado el 2026-12-16: auth 401/200, historial 3 turnos, Structured Output 2/2, WM Zod + persistencia tras redeploy, tool calling, D1 con 1 thread / 6 messages, 0 errores en métricas consultadas. Startup remoto 194–262 ms.
-- Riesgo pendiente: CPU por invocación con picos > 10 ms; confirmar plan efectivo de Workers antes de asumir viabilidad del plan Free.
+- **Plan Free confirmado (2026-12-16):** 9/31 requests del smoke superaron los 10 ms de CPU (máx. 565 ms). El Worker remoto queda como evidencia de despliegue; **no usarlo para carga sostenida**. El desarrollo y las pruebas se hacen en local (`cf dev` + D1 local en `.cloudflare/state/`), donde no aplica el límite de CPU.

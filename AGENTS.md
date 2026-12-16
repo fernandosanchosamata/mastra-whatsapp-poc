@@ -10,7 +10,7 @@ No es todavía el producto definitivo. Solo se implementa lo necesario para repr
 
 - **Fase 0 completada** (2026-12-15) y **Fase 1 completada local+remoto** (2026-12-16).
 - **Fase 1:** Worker aislado en `workers/cloudflare-smoke/` con Hono + `@mastra/hono` + `cf` + D1; desplegado en `https://cloudflare-smoke.fernandosanchosamata.workers.dev` con D1 `cloudflare-smoke-db`. Smoke verificado: auth 401/200, OpenRouter, historial (3 turnos), Structured Output Zod, Working Memory Zod scope `thread` con persistencia tras redeploy y tool calling; startup remoto 194–262 ms; 0 errores en métricas consultadas. Evidencia en `docs/CAPABILITY_MATRIX.md` §4 y `docs/HANDOFF.md`.
-- **Riesgo abierto:** CPU por invocación con picos > 10 ms; plan efectivo de Workers no confirmado por CLI. No asumir viabilidad del plan Free para carga sostenida; Workers Paid requiere autorización expresa.
+- **Plan Free confirmado (2026-12-16):** el remoto no es viable para carga sostenida (9/31 requests > 10 ms de CPU; máx. 565 ms). Desarrollo y pruebas en local (`cf dev` + D1 local). Producción requerirá Workers Paid (autorización expresa) u otro runtime.
 - El baseline existente se conserva sin refactorizar (hashes sin cambios). Se usaron solo recursos Cloudflare nuevos dedicados; no se tocaron Workers/D1 existentes.
 
 ## Restricciones críticas
@@ -86,4 +86,4 @@ Verificados en el registry de la skill (2026-12-15) como `openrouter/openai/gpt-
 
 ## Próximo paso
 
-Revisar el plan efectivo de Workers y decidir viabilidad de CPU para carga sostenida (picos observados > 10 ms; Workers Paid requiere autorización). Con Fase 1 cerrada, solicitar autorización para iniciar Fase 2. Recursos de prueba `cloudflare-smoke`/`cloudflare-smoke-db` siguen desplegados; limpiar solo con confirmación. Ver `docs/HANDOFF.md` §6–7.
+Con Fase 1 cerrada y plan Free confirmado, solicitar autorización para iniciar Fase 2, que se ejecutará en local (Node/workerd + D1 local). No usar el Worker remoto para carga sostenida. Recursos de prueba `cloudflare-smoke`/`cloudflare-smoke-db` siguen desplegados; limpiar solo con confirmación. Ver `docs/HANDOFF.md` §6–7 y `docs/DECISIONS.md` ADR-011.

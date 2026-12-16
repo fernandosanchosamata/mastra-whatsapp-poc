@@ -1,6 +1,6 @@
 # Handoff — mastra-whatsapp-poc
 
-**Fecha:** 2026-12-16 · **Fase actual:** Fase 1 completada (smoke local + remoto) · **Siguiente:** decisión sobre CPU/plan efectivo de Workers y autorización para iniciar Fase 2.
+**Fecha:** 2026-12-16 · **Fase actual:** Fase 1 completada (smoke local + remoto) · **Siguiente:** autorización humana para iniciar Fase 2, con desarrollo y pruebas en local (plan Free confirmado; remoto no viable para carga sostenida).
 
 ## 1. Estado actual
 
@@ -54,7 +54,7 @@
 - **WM Zod:** tool `updateWorkingMemory`; escritura directa `{servicioActual:'evaluacion', edadPaciente:9, motivosConsulta:['dificultades escolares']}`; payload inválido 400; WM intacta tras redeploy.
 - **Tool Calling:** `lookup_test_price` devolvió evaluación 480 PEN y se usó en la respuesta; `updateWorkingMemory` invocada.
 - **D1:** `cf d1 query` directo mostró tablas `mastra_*` y 1 thread / 6 messages / 0 resources. Se corrigió `/smoke/storage` para excluir `_cf_KV` (el filtro inicial devolvía 500).
-- **CPU / errores:** GraphQL `workersInvocationsAdaptive` en la ventana del smoke: **0 errores**, requests success; CPU por invocación observada ~2.3–565 ms (picos), P99 agregado ~152.7 ms. Esto **no permite asumir** que el plan Free (10 ms CPU/request) sea viable para carga sostenida. `cf accounts subscriptions get` solo mostró planes de zona; confirmar plan efectivo en dashboard antes de decidir.
+- **CPU / errores (detalle en `CAPABILITY_MATRIX.md` §4.2):** 31 requests, **0 errores**, ~1.26 s de CPU total; **9 requests (29 %) superaron 10 ms**, máximo **565 ms** (chat con tool calling), 291 ms y 156 ms en chats siguientes, 42–89 ms en Structured Output/Working Memory y 0.3–3.2 ms en `/health`/401. **Plan Free confirmado por el usuario (2026-12-16):** el límite es 10 ms CPU/request; no hubo 1102 por rollover y bajo volumen, no porque no aplique. Deploy remoto no viable para carga sostenida.
 - **Latencias wall con LLM:** primer chat en frío ~17.1 s; siguientes ~5.0–11.4 s (red/modelo + D1 + orquestación).
 - **Costo LLM:** 12 requests HTTP (7 local + 5 remotos) / 19 steps; 13,527 tokens entrada + 1,347 salida = 14,874 totales; **≈ USD 0.0020** con tarifas 0.10/0.50 USD por millón. Muy por debajo del tope Fase 1 (USD 0.50) y global (USD 8).
 
@@ -77,7 +77,7 @@ Smoke HTTP remoto con token leído de `.dev.vars` sin imprimirlo: health, `/api/
 
 ## 6. Bloqueos y decisiones pendientes
 
-1. **CPU / plan efectivo:** los picos de CPU observados superan el límite Free de 10 ms/request; el plan efectivo no quedó expuesto por la CLI. Confirmar en el dashboard si la cuenta tiene Workers Paid. Si no, **no asumir viabilidad** para carga sostenida; decidir entre optimizar bundle/imports/rutas, solicitar Workers Paid (pago, requiere autorización expresa) o evaluar alternativa de runtime/storage.
+1. **CPU / plan (resuelto):** el usuario confirmó **Workers Free** (10 ms CPU/request). El smoke midió 9/31 requests por encima del límite (máx. 565 ms), así que el Worker remoto queda como **evidencia**, no como entorno de pruebas ni de producción. Decisión en ADR-011: desarrollo y pruebas en local (`cf dev` + D1 local); producción requerirá Workers Paid (USD 5/mes + USD 0.02/M CPU-ms) u otro runtime, con autorización expresa.
 2. **Working Memory scope `resource` en D1:** no probado; se usó scope `thread` con persistencia verificada. Mantener `thread` + namespacing de tenant hasta evidencia.
 3. **Observabilidad:** D1 no soporta trazas; smoke usa `logger: false` y métricas devueltas por `generate`. CPU/errores se consultaron externamente con GraphQL. Si se requieren trazas/costos persistidos, evaluar composite storage/exporter externo.
 4. **`@mastra/deployer-cloudflare@1.3.3`:** existe en npm (peer wrangler ^4, core >=1.86) pero no se instaló/evaluó; `cf deploy` + Worker propio funcionó. Revisar solo si se necesita automatizar el despliegue.
@@ -86,7 +86,7 @@ Smoke HTTP remoto con token leído de `.dev.vars` sin imprimirlo: health, `/api/
 
 ## 7. Próximos pasos
 
-1. Revisar plan efectivo de Workers y decidir viabilidad para carga sostenida (CPU). Documentar decisión en `DECISIONS.md`/`CAPABILITY_MATRIX.md`.
-2. Con Fase 1 cerrada, solicitar autorización humana para iniciar **Fase 2** (conversation management, fixtures sintéticos, WM/slot filling y contrato semántico) según `docs/DISCOVERY_PLAN.md` §7 y `docs/EVAL_SPECIFICATION.md`.
+1. Plan Free confirmado → decisión registrada en ADR-011: continuar en local; no usar el Worker remoto para carga sostenida. (Opcional, con confirmación: eliminar `cloudflare-smoke` y `cloudflare-smoke-db`.)
+2. Solicitar autorización humana para iniciar **Fase 2** (conversation management, fixtures sintéticos, WM/slot filling y contrato semántico) según `docs/DISCOVERY_PLAN.md` §7 y `docs/EVAL_SPECIFICATION.md`; se ejecuta en local (Node/workerd + D1 local), sin depender de Cloudflare remoto.
 3. Si se inicia Fase 2: tests deterministas primero, presupuesto/registro de costos por lote, sin persistir intenciones en WM, sin tocar `GOLDEN_CONVERSATIONS.md` sin autorización.
 4. Al cerrar cada sesión actualizar `HANDOFF.md`, `CAPABILITY_MATRIX.md`, `DISCOVERY_PLAN.md` y `DECISIONS.md`; commits/push directos a `main`.

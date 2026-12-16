@@ -80,3 +80,14 @@ Registro de decisiones del laboratorio. Cada nueva decisión debe incluir contex
   3. Auth fail-closed: middleware Hono con comparación en tiempo constante para `Authorization: Bearer <SMOKE_AUTH_TOKEN>` en `/api/*` y `/smoke/*` (503 si falta secret, 401 si token inválido) **más** `SimpleAuth` en `server.auth` de Mastra. Middleware registrado antes de `server.init()`.
   4. `logger: false` y sin DuckDB/observabilidad pesada; uso de `usage`/`totalUsage`/`toolCalls`/`toolResults` de `generate` y tiempos medidos en handler.
 - **Consecuencias:** Funciona en workerd local y en Cloudflare Workers con D1 remota; la inicialización ocurre en el primer request autenticado (no en `/health`), lo que se observó como primer request remoto en frío de ~17 s wall (incluye startup, init de D1 y llamada al modelo). Los siguientes requests con LLM tardaron ~5–11 s wall. La telemetría de CPU mostró picos altos (>10 ms) y 0 errores; si se requiere streaming/observabilidad, revisar `ctx.waitUntil`, storage composite/exporter y límites/plan.
+
+## ADR-011 — Plan Free confirmado: desarrollo y pruebas en local; remoto no viable para carga sostenida
+
+- **Fecha:** 2026-12-16 · **Estado:** Aceptada
+- **Contexto:** El usuario confirmó que la cuenta Cloudflare está en **Workers Free** (10 ms de CPU por request). La medición con GraphQL `workersInvocationsAdaptive` sobre el smoke remoto mostró 31 requests, 9 (29 %) por encima de 10 ms y un máximo de **565 ms** (chat con tool calling), además de 291 ms y 156 ms en chats siguientes, 42–89 ms en Structured Output/Working Memory y 0.3–3.2 ms en `/health`/401. No hubo errores 1102 por el rollover de CPU del isolate y el bajo volumen, no porque el límite no aplique.
+- **Decisión:**
+  1. El Worker remoto queda como **evidencia de despliegue**, no como entorno de pruebas ni de producción; no enviarle carga sostenida.
+  2. Continuar el desarrollo y las pruebas (incluida Fase 2) **en local**: `cf dev` (workerd) + D1 local en `.cloudflare/state/`, que no aplica el límite de CPU. Para lógica pura de Mastra puede usarse también el entorno Node del baseline.
+  3. No optimizar el bundle de forma preventiva; si se retoma el deploy, medir primero y decidir con evidencia.
+  4. Producción requerirá **Workers Paid** (USD 5/mes; 30 s CPU por invocación por defecto; USD 0.02 por millón de CPU-ms adicionales) u otro runtime. No habilitar servicios pagos sin autorización expresa.
+- **Consecuencias:** El plan Free deja de ser un bloqueo para investigar (local reproduce workerd + D1), pero **no se puede prometer un deploy gratuito** ni validar límites de plataforma en local. Queda pendiente decidir el entorno de producción al cerrar Fase 5. Limpieza opcional de recursos remotos (`cloudflare-smoke`, `cloudflare-smoke-db`) solo con confirmación.

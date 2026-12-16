@@ -69,7 +69,7 @@ Entorno: `workers/cloudflare-smoke/` aislado del baseline; Node `24.22.1`, depen
 | Tool Calling | OK (3 turnos) | `lookup_test_price` invocada con `{servicio:'consulta'}` → `{precio:80, moneda:'PEN'}` y `{servicio:'evaluacion'}` → `{precio:480, moneda:'PEN'}`; el texto final usó el resultado. |
 | D1Store | OK local | Auto-creó tablas `mastra_*` (threads, messages, resources, scorers, workflows, fences, background_tasks); consultas D1 vía binding funcionaron; sin trazas (dominio observabilidad no soportado por D1). |
 | Límites / rendimiento | Local + remoto | Bundle local: 54 archivos, 26,243,032 bytes sin comprimir (~26.2 MB), 5,990,487 bytes gzip (~6.0 MB); `cf workers check` local: ventana startup 1316 ms, activo 485 ms, GC 39 ms. Remoto: upload 25,627.99 KiB / gzip 5,850.11 KiB; Worker Startup Time 194 ms (primer deploy) / 262 ms (redeploy); latencia wall con LLM 5.0–17.1 s (frío ~17.1 s); `cf dev` listo en ~19 s (tooling local, no startup del Worker). |
-| CPU / plan Cloudflare | Riesgo identificado remotamente | Límites documentados (2026-12-15): plan Free 100,000 req/día, **10 ms CPU/request**, 128 MB, 50 subrequests, startup 1 s, Worker 64 MiB. GraphQL `workersInvocationsAdaptive`: 0 errores; CPU observada ~2.3–565 ms por invocación (picos), P99 agregado ~152.7 ms. El plan efectivo no quedó expuesto por la CLI; el límite Free de 10 ms no puede asumirse holgado. No se habilitaron servicios pagos. |
+| CPU / plan Cloudflare | **No-go para carga sostenida (plan Free confirmado, 2026-12-16)** | Límites Free: 100,000 req/día, **10 ms CPU/request**, 128 MB, 50 subrequests, startup 1 s, Worker 64 MiB. GraphQL `workersInvocationsAdaptive` del smoke: 31 requests, 0 errores, ~1.26 s de CPU total; **9 requests (29 %) superaron 10 ms**, máximo **565 ms** (detalle en §4.2). No hubo `exceededCpu`/1102 por el rollover de CPU del isolate y el bajo volumen, no porque el límite no aplique. Para producción se requiere Workers Paid (30 s CPU/invocación; USD 5/mes + USD 0.02/M CPU-ms) u otro runtime. No se habilitaron servicios pagos. |
 | Costo LLM Fase 1 | ~USD 0.0020 | 12 requests HTTP con LLM (7 local + 5 remotos) / 19 steps del modelo: 13,527 tokens entrada + 1,347 salida (14,874 totales) al 0.10/0.50 USD por millón; muy por debajo del tope de fase (USD 0.50) y global (USD 8). |
 
 ### 4.1 Smoke remoto (2026-12-16, cuenta propia autorizada)
@@ -83,6 +83,27 @@ Entorno: `workers/cloudflare-smoke/` aislado del baseline; Node `24.22.1`, depen
 | WM Zod + persistencia | OK | Tool `updateWorkingMemory` actualizó servicio; escritura directa `{servicioActual:'evaluacion', edadPaciente:9, motivosConsulta:[...]}`; payload inválido 400; WM intacta tras redeploy. |
 | Tool Calling | OK (2 turnos) | `lookup_test_price` devolvió evaluación 480 PEN y se usó en la respuesta; `updateWorkingMemory` invocada. |
 | D1 | OK | `cf d1 query` directo: tablas `mastra_*` creadas; 1 thread / 6 messages / 0 resources; `_cf_KV` interna excluida de `/smoke/storage` (el filtro inicial causaba 500 y se corrigió). |
-| Errores | 0 en métricas consultadas | GraphQL `workersInvocationsAdaptive`: `errors: 0`, requests success. CPU por invocación observada entre ~2.3 ms y ~565 ms (picos), P99 agregado ~152.7 ms; el límite de 10 ms/request del plan Free no puede asumirse holgado. El plan efectivo de Workers no quedó expuesto por `cf accounts subscriptions get` (solo mostró planes de zona); validar en dashboard/plan antes de asumir Free. |
+| Errores | 0 en métricas consultadas | GraphQL `workersInvocationsAdaptive`: `errors: 0`, requests success. CPU por invocación 0.3–565 ms (detalle en §4.2); **plan Free confirmado por el usuario (2026-12-16)**, por lo que los picos >10 ms no son viables de forma sostenida aunque el smoke no devolviera 1102 (rollover + bajo volumen). |
 
-**Estado 1.6:** completado. Quedan como riesgos/decisión: plan efectivo y CPU sostenida (posible Workers Paid), scope `resource` de WM no probado, observabilidad persistida no soportada por D1. Recursos de prueba siguen desplegados; para limpieza: `cf workers delete cloudflare-smoke` y `cf d1 delete cloudflare-smoke-db` (requiere confirmación).
+### 4.2 CPU por request observado (GraphQL)
+
+Fuente: `workersInvocationsAdaptive` (script `cloudflare-smoke`, ventana 2026-12-15 23:30 → 2026-12-16 03:00 UTC). `cpuTime` se reporta en microsegundos; aquí se convierte a ms. Con 1 request por bucket el valor es exacto; con varios, los percentiles son aproximados (reservoir sampling). **31 requests, 0 errores, ~1.26 s de CPU total.**
+
+| Bucket UTC | Requests | CPU p50 | CPU p90 / máx | Lectura |
+|---|---|---|---|---|
+| 00:40:00 | 5 | 3.5 ms | 152.7 ms | Ráfaga inicial: `/health` + 401/401 + primer 200 (init perezoso de Mastra/D1/Memory) + 401 |
+| 00:40:10 | 1 | 2.3 ms | 2.3 ms | Request barato |
+| 00:40:19 | 1 | **565.1 ms** | **565.1 ms** | Chat con tool calling (3 steps) |
+| 00:40:38 | 1 | 56.5 ms | 56.5 ms | Structured Output |
+| 00:40:48 | 1 | 2.4 ms | 2.4 ms | Request barato |
+| 00:40:55 | 1 | 88.5 ms | 88.5 ms | Structured Output |
+| 00:41:02 | 1 | 42.2 ms | 42.2 ms | Lectura de Working Memory (D1) |
+| 00:41:08–09 | 2 | 3.2–9.3 ms | 9.3 ms | `/api/agents` con token |
+| 00:41:55 | 1 | 155.6 ms | 155.6 ms | Chat con historial |
+| 00:41:59 | 1 | 291.3 ms | 291.3 ms | Chat/Structured con 2 subrequests |
+| 00:43:45–46 | 6 | 0.3–1.0 ms | 11.3 ms | Auth/health posteriores (JIT tibio) |
+| 00:53:30 | 10 | 2.3 ms | 2.3 ms | Checks de auth tras redeploy |
+
+Derivados: **9 de 31 requests (29 %) superaron los 10 ms**; las 5 llamadas reales al agente suman ~1.16 s (~231 ms de CPU promedio) y el peor caso fue **565 ms (56× el límite Free)**. Incluso el camino barato consume: `/health` y 401, 0.3–3.2 ms (3–32 % del presupuesto Free); `/api/agents`, ~9.3 ms (93 %). No se registraron errores ni `exceededCpu`: el límite Free no se disparó por el rollover de CPU del isolate y el bajo volumen del smoke, no porque no aplique.
+
+**Estado 1.6:** completado. **Plan Free confirmado por el usuario (2026-12-16)**: el smoke remoto valida funcionalidad en ráfaga, pero la CPU medida (9/31 requests >10 ms, máx. 565 ms) invalida el deploy remoto para carga sostenida. Decisión (ADR-011): continuar el desarrollo y las pruebas en local (`cf dev` + D1 local); producción requerirá Workers Paid (autorización expresa) u otro runtime. Riesgos restantes: scope `resource` de WM no probado, observabilidad persistida no soportada por D1. Recursos de prueba siguen desplegados; para limpieza: `cf workers delete cloudflare-smoke` y `cf d1 delete cloudflare-smoke-db` (requiere confirmación).
