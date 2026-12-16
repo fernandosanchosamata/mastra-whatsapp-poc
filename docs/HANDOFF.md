@@ -1,11 +1,11 @@
 # Handoff — mastra-whatsapp-poc
 
-**Fecha:** 2026-12-16 · **Fase actual:** Fase 2 en curso (local, autorizada por el usuario; integración con LLM verificada 3/3) · **Siguiente:** ampliar escenarios Golden (GC01, GC04, GC11, etc.) y persistencia tras reinicio; preparar Fase 3 (tools/workflows de control comercial). Gemini descartado por el usuario (2026-12-16).
+**Fecha:** 2026-12-16 · **Fase actual:** Fase 2 CERRADA en local; **Fase 3 en curso en local** (autorizada por el usuario: «cierra Fase 2 y entra a Fase 3») · **Siguiente:** integrar el control plane con almacenamiento durable real/D1 y avanzar Fase 4 (multitenant/configuración dinámica). Gemini descartado por el usuario (2026-12-16).
 
 ## 1. Estado actual
 
 - Repositorio remoto GitHub (privado): `https://github.com/fernandosanchosamata/mastra-whatsapp-poc` — rama única `main`.
-- **Fase 0** cerrada y publicada (`71870e6`). **Fase 1** implementada, verificada local y remotamente y limpiada (commits `4e880ac`, `c0dd0ed`, `c7bf7cd`). **Fase 2** en curso en local: núcleo determinista + agentes locales + prueba viva 3/3 (`0d2b67a` y cambios de esta sesión).
+- **Fase 0** cerrada y publicada (`71870e6`). **Fase 1** implementada, verificada local y remotamente y limpiada (commits `4e880ac`, `c0dd0ed`, `c7bf7cd`). **Fase 2 CERRADA** en local (2026-12-16; núcleo determinista + agentes locales + prueba viva 18 escenarios 3/3, commit `abc21d1`). **Fase 3 en curso** en local (control plane determinista + tools/workflows Mastra + prueba viva 3/3; este commit).
 - **Worker desplegado:** `cloudflare-smoke` en `https://cloudflare-smoke.fernandosanchosamata.workers.dev`, con D1 dedicada `cloudflare-smoke-db` (UUID `11124ca5-c7af-4d05-9beb-10b0a17fbf25`). Secretos `OPENROUTER_API_KEY` y `SMOKE_AUTH_TOKEN` cargados con `cf deploy --secrets-file .dev.vars` (valores nunca impresos ni commiteados).
 - **Cuenta Cloudflare:** login OAuth autorizado por el usuario en su cuenta propia. Se crearon **solo recursos nuevos dedicados**. No se modificaron los Workers existentes (`sensespsicologos`, `wa-sensespsicologos`, `wa-eraldo`, `saas-asistente-pilot`) ni las D1 existentes (`senses_bot_db`, `horizontes_bot_db`, `saas_asistente_pilot`). No se habilitaron servicios pagos.
 - **Limpieza remota (2026-12-16):** con confirmación del usuario se eliminaron `cloudflare-smoke` y `cloudflare-smoke-db`. Verificado con `cf workers list` / `cf d1 list`: solo quedan los recursos preexistentes intactos. El código del Worker permanece en `workers/cloudflare-smoke/` como evidencia local (no desplegado).
@@ -14,6 +14,7 @@
   - `src/mastra/agents/semantic-agent.ts` — `1DAF2CE9685E7DA0`
   - `src/mastra/index.ts` — `6841F69E4DE9588D`
 - `GOLDEN_CONVERSATIONS.md` sin modificar.
+- `src/mastra/tools/schedule-tools.ts` — `E3E022D8489B6C94` (sin cambios).
 
 ## 2. Archivos creados/modificados en Fase 1
 
@@ -106,6 +107,35 @@ Consumo/costos (tarifas verificadas 2026-12-16: 0.10 entrada / 0.50 salida / 0.0
 - 3 pasadas finales (18 escenarios, 306 llamadas): 1,139,007 entrada (1,022,413 caché), 80,012 salida, 1,219,019 tokens; **≈ USD 0.0619 con caché** (USD 0.1539 conservador).
 - **Total Fase 2 live acumulado (58 corridas con reporte en `.phase2`, 2,952 llamadas, 10,962,059 tokens): ≈ USD 0.7033 con caché / ≈ USD 1.4009 conservador.** Acumulado del proyecto con Fase 1 (≈ USD 0.0020): ≈ **USD 0.71** / ≈ USD 1.41 conservador, muy por debajo del tope global USD 8. Latencia final: 432–512 s suma de 102 llamadas por pasada (~4.2–5.0 s/llamada, incluye tool steps). Detalle en `CAPABILITY_MATRIX.md` §5.1; decisiones en `DECISIONS.md` ADR-012 y ADR-013.
 
+## 6.1 Fase 3 en curso — Orquestación y control comercial (2026-12-16)
+
+Autorización humana recibida para cerrar Fase 2 y entrar a Fase 3 en local. Módulo nuevo independiente `src/phase3/` (baseline y agentes de Fase 2 sin modificar):
+
+| Archivo | Contenido |
+|---|---|
+| `src/phase3/control-plane.ts` | Plano de control determinista: estado por tenant/thread (selección, `paymentStatus`, `crisisActive`), tickets con prioridad/estado, correos simulados con idempotency key, comprobantes pendientes de revisión, snapshot/restore, `SimulatedEmailTransport` (fallo puntual/persistente), `composeCrisisSafetyResponse`, guards `canSendPaymentData`/`canConfirmPaymentByAgent` |
+| `src/phase3/workflows.ts` | Workflows Mastra nativos (`createWorkflow`/`createStep`) para derivación (ticket + correo), reintento pendiente, crisis (respuesta de seguridad + alerta crítica) y revisión de comprobante |
+| `src/phase3/tools.ts` | Tools Mastra (`createTool`) con `requestContext` tenant/thread: `request-derivation`, `submit-payment-receipt`, `activate-crisis-protocol`, `get-request-status`; efectos con `outputValidation: 'warn'` |
+| `src/phase3/agents.ts` | Agentes locales Fase 3: intérprete semántico strict + agente comercial con Memory/WM de Fase 2, instrucciones de Phase 3 y tools de control |
+| `src/phase3/index.ts` | Barrel del módulo |
+| `tests/phase3/control-plane.test.ts` | 18 tests deterministas (6 casos × 3 repeticiones): derivación idempotente, actualización material, GC44 fallo/reintento y snapshot/restore, fallo persistente, GC38 duplicado vs comprobante distinto, crisis/bloqueo de venta/guards |
+| `tests/phase3/workflows-tools.test.ts` | 16 tests deterministas: workflows Mastra (4 casos × 3 repeticiones) + tools con RequestContext (4) |
+| `tests/phase3/live/phase3-live.test.ts` | Prueba viva gated `PHASE3_LIVE=1` (`npm run test:phase3:live`): 4 escenarios adaptados (GC12 derivación idempotente, GC38 comprobante duplicado, GC42/GC43 crisis, GC44 fallo/reintento + estado real), 9 turnos/pasada; reporte incremental en `.phase3/` |
+| `package.json` | Script `test:phase3:live` |
+
+Evidencia determinista: `npm test` → **9 archivos / 87 tests passed / 0 fail (~5.7 s; 2 archivos live omitidos sin `PHASE3_LIVE`/`PHASE2_LIVE`)**, `npx tsc --noEmit` OK. Sin costo. Los checks críticos (idempotencia, GC38, GC44, crisis) corren 3 repeticiones dentro de `control-plane.test.ts` y `workflows-tools.test.ts`.
+
+Evidencia live (`$env:PHASE3_LIVE='1'; npm run test:phase3:live`, `openrouter/openai/gpt-6-luna`):
+- **3/3 pasadas limpias**: `run-1797453380297`, `run-1797453460417`, `run-1797453540505`; 9 turnos por pasada, 18 llamadas/pasada (54 finales), 71–83 s wall por pasada. Structured Output strict 27/27.
+- Herramientas invocadas en todas las pasadas: GC12 turno 1 solo `updateWorkingMemory` (sin ticket prematuro), turno 2 `requestDerivation` (1 ticket `disponibilidad_antes_pago`, 1 correo `sent`), turno 3 reutiliza ticket (insiste sin `detail`); GC38 turnos 1–2 `submitPaymentReceipt` (1 comprobante `pending_review`, 1 ticket `revision_pago`, 1 correo `sent`; duplicado reutiliza, sin confirmar pago); GC42/GC43 `activateCrisisProtocol` (1 ticket `critical`, 1 correo crítico `sent`, sin cotizar; 2º turno reutiliza); GC44 `requestDerivation` con correo `failed` (1 intento) → reintento simulado → `getRequestStatus` responde `sent/2` sin duplicar ticket.
+- **0 fugas** de categorías internas en 27 respuestas; WM de crisis sin estado comercial nuevo; respuesta de crisis compuesta por `composeCrisisSafetyResponse` independiente de efectos externos.
+- Incidentes corregidos durante la validación: (1) el agente creaba ticket en la consulta inicial de disponibilidad → instrucción de ofrecer primero y registrar solo si el cliente acepta; (2) al reiterar la misma solicitud enviaba un `detail` parafraseado que se tomaba como actualización material → instrucción de omitir `detail` en reiteraciones (el core mantiene notificación solo para actualizaciones materiales); (3) el input de comprobante permitía al modelo inventar `purchaseKey` → tool lo deriva del estado comercial del hilo; (4) el agente no citaba S/350 en GC12 → regla de citar costo público estándar al mencionar servicio.
+
+Costos Fase 3 live (tarifas 0.10/0.50/0.01 USD/M):
+- 3 pasadas finales (54 llamadas): 314,405 entrada (277,760 caché), 11,516 salida, 325,921 tokens; **≈ USD 0.0122 con caché** (USD 0.0372 conservador).
+- Total Fase 3 live acumulado (9 corridas con reporte, 80 llamadas, 481,586 tokens): **≈ USD 0.0215 con caché / ≈ USD 0.0563 conservador.**
+- Acumulado proyecto (Fase 1 ≈ 0.0020 + Fase 2 ≈ 0.7033 + Fase 3 ≈ 0.0215): **≈ USD 0.727 con caché / ≈ USD 1.459 conservador**, muy por debajo del tope USD 8.
+
 ## 7. Bloqueos y decisiones pendientes
 
 1. **CPU / plan (resuelto):** el usuario confirmó **Workers Free** (10 ms CPU/request). El smoke midió 9/31 requests por encima del límite (máx. 565 ms), así que el Worker remoto queda como **evidencia**, no como entorno de pruebas ni de producción. Decisión en ADR-011: desarrollo y pruebas en local (`cf dev` + D1 local); producción requerirá Workers Paid (USD 5/mes + USD 0.02/M CPU-ms) u otro runtime, con autorización expresa.
@@ -113,13 +143,13 @@ Consumo/costos (tarifas verificadas 2026-12-16: 0.10 entrada / 0.50 salida / 0.0
 3. **Observabilidad:** D1 no soporta trazas; smoke usa `logger: false` y métricas devueltas por `generate`. CPU/errores se consultaron externamente con GraphQL. Si se requieren trazas/costos persistidos, evaluar composite storage/exporter externo.
 4. **`@mastra/deployer-cloudflare@1.3.3`:** existe en npm (peer wrangler ^4, core >=1.86) pero no se instaló/evaluó; `cf deploy` + Worker propio funcionó. Revisar solo si se necesita automatizar el despliegue.
 5. **Recursos de prueba:** eliminados (2026-12-16). No hay recursos remotos de este PoC; los preexistentes quedaron intactos.
-6. **Presupuesto:** gasto real acumulado ≈ USD 0.71 con caché (Fase 1 ≈ USD 0.0020 + Fase 2 live ≈ USD 0.7033) o ≈ USD 1.41 conservador sin descuento de caché. Mantener topes Fase 1/2 y global USD 8 (USD 10 solo con autorización expresa); recalcular tarifas antes de lotes. Los tests deterministas no tienen costo.
+6. **Presupuesto:** gasto real acumulado ≈ USD 0.727 con caché (Fase 1 ≈ USD 0.0020 + Fase 2 ≈ USD 0.7033 + Fase 3 ≈ USD 0.0215) o ≈ USD 1.459 conservador sin descuento de caché. Mantener topes Fase 1/2/3 y global USD 8 (USD 10 solo con autorización expresa); recalcular tarifas antes de lotes. Los tests deterministas no tienen costo.
 7. **Gemini descartado (usuario, 2026-12-16):** no se usará Gemini en el laboratorio; solo `openrouter/openai/gpt-6-luna` (principal) y `openrouter/anthropic/claude-haiku-5.5` (juez, aún no usado). ADR-007 actualizado.
-8. **Fase 2 pendiente:** integración local con LLM cubrió 18 escenarios Golden adaptados (extractos, 51 turnos) y persistencia de WM tras reinicio de proceso; faltan flujos de derivación/ticket/pago simulado (Fase 3), aislamiento multitenant/configuración dinámica (Fase 4), escenarios Golden restantes y juez LLM selectivo.
+8. **Fase 3 pendiente:** el plano de control usa un snapshot/transporte simulado local; falta adapter durable real (CRM/D1) y aislamiento multitenant de Fase 4. Procesadores nativos no fueron necesarios; evaluar solo ante brecha. Quedan escenarios Golden restantes y juez LLM selectivo si se autoriza.
 
 ## 8. Próximos pasos
 
-1. Continuar Fase 2 en local con escenarios Golden restantes prioritarios si el usuario lo autoriza, manteniendo estimación/registro de costos por lote y tope global USD 8.
-2. Mantener el guard de visibilidad y los checks deterministas como bloqueantes; pulir el ruido semántico/de redacción observado si se repite.
-3. Preparar Fase 3 (tools/workflows deterministas de control comercial: derivación/tickets, crisis con alerta, pagos simulados, idempotencia) solo cuando se autorice/continúe el plan; no construir CRM completo.
+1. Continuar Fase 3 en local: adapter durable del control plane compatible con Workers/D1 o storage Mastra, casos de fallo/recuperación adicionales y escenarios Golden pendientes si el usuario lo autoriza, manteniendo estimación/registro de costos por lote y tope global USD 8.
+2. Entrar a Fase 4: configuración dinámica por tenant (catálogo/políticas desde fixture por tenant), aislamiento multitenant de memoria/tickets/correos y evaluación de Knowledge/RAG solo para conocimiento autorizado.
+3. Mantener guard de visibilidad y checks deterministas como bloqueantes; pulir ruido semántico/de redacción observado si se repite.
 4. Al cerrar cada sesión actualizar `HANDOFF.md`, `CAPABILITY_MATRIX.md`, `DISCOVERY_PLAN.md` y `DECISIONS.md`; commits/push directos a `main`.

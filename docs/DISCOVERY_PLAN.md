@@ -122,7 +122,7 @@ Selección inicial de 5–10 escenarios que cubren las capacidades de Fases 2–
 
 ### Fase 2 — Conversation Management
 
-**Estado (2026-12-16): en curso en local (autorización humana recibida).**
+**Estado (2026-12-16): COMPLETADA en local (autorización humana recibida; cierre documentado 2026-12-16).**
 - [x] Fixture de catálogo/políticas sintético y política determinista de categoría (`src/phase2/fixtures/catalog.ts`), con resumen público para prompts sin etiquetas internas, dirección pública de GOLDEN §1.1 y duración sintética de lenguaje (fixture adicional GC05).
 - [x] Guard determinista de visibilidad de categorías internas (`src/phase2/guards/visibility.ts`).
 - [x] Contrato semántico ampliado (multi-intención, correcciones, ambigüedad, información faltante, crisis, referencias contextuales) sin tocar el baseline (`src/phase2/schemas/semantic.ts`).
@@ -133,8 +133,7 @@ Selección inicial de 5–10 escenarios que cubren las capacidades de Fases 2–
 - [x] Hallazgos corregidos en la ampliación: GC05 lenguaje/pronunciación S/600 con duración 45 min sin trasladar 8 sesiones, consulta regular S/90 opcional sin presión y cita de nombre/costo al confirmar; GC02/GC13 dirección pública autorizada sin mapa; GC06 diferenciación evaluación/consulta; GC12 registro con revisión antes de pago sin reservar domingo; GC27/GC28/GC29/GC30 reglas de económica/máster/descuento no autorizado; GC13/GC11 extracción semántica de edad/destinatario; GC05 t5 aceptación explícita + solicitud de pago.
 - [x] Scopes `thread` vs `resource` evaluados con Memory nativa + LibSQL: ambos persisten y aíslan; se elige `thread` para estado conversacional de Fase 2 (ADR-013).
 - [x] Persistencia de Working Memory tras reinicio de proceso verificada de forma determinista (proceso Node hijo independiente relee LibSQL con el mismo schema Zod).
-- [ ] Flujos con derivaciones/tickets/pagos simulados e idempotencia (Fase 3) y escenarios Golden restantes/juez LLM selectivo si se autoriza.
-- [ ] Solo investigar extractores/Observational Memory si aparece una brecha evidenciada (hasta ahora WM nativa cumple; no se requiere extractor propio).
+- [x] Criterios de aceptación de Fase 2 cumplidos en los escenarios seleccionados: checks deterministas bloqueantes 3/3, contrato semántico y WM coherentes sin estados obsoletos, evidencia en `CAPABILITY_MATRIX.md` §5; sin extractor propio (WM nativa cumple, incluida persistencia entre procesos). Los flujos de derivación/ticket/pago y conteo de acciones pasan a Fase 3.
 
 Tareas:
 - Definir fixture de catálogo/políticas sintético (precios y condiciones de `GOLDEN_CONVERSATIONS.md` §1.1 + fixtures indicados por escenario).
@@ -149,6 +148,18 @@ Criterios de aceptación:
 - Evidencia registrada en `CAPABILITY_MATRIX.md`; sin extractor propio si WM cumple.
 
 ### Fase 3 — Orquestación y control comercial
+
+**Estado (2026-12-16): en curso en local (autorizado por el usuario: «cierra Fase 2 y entra a Fase 3»).**
+- [x] Núcleo determinista de control comercial (`src/phase3/control-plane.ts`): estado por tenant/thread (selección, estado de pago, crisis), tickets, correos simulados, comprobantes y deduplicación por claves de idempotencia; snapshots para recuperación durable simulada.
+- [x] Tools nativas de Mastra (`createTool`) en `src/phase3/tools.ts`: `requestDerivation`, `submitPaymentReceipt`, `activateCrisisProtocol`, `getRequestStatus`, con `requestContext` (tenant/thread) y `outputValidation: 'warn'` en tools con efectos.
+- [x] Workflows nativos de Mastra (`createWorkflow`/`createStep`) en `src/phase3/workflows.ts` para derivación, reintento de notificaciones, crisis y revisión de comprobante.
+- [x] Agentes locales Fase 3 (`src/phase3/agents.ts`): reutilizan instrucciones/contrato de Fase 2 + tools de control; prueba viva gated `PHASE3_LIVE=1` (`npm run test:phase3:live`), 4 escenarios adaptados (GC12, GC38, GC42/GC43, GC44), 9 turnos por pasada.
+- [x] Reglas deterministas: derivación idempotente por motivo/ticket abierto; actualización material notifica una vez; GC44 ticket persistido + correo fallido + reintento sin duplicar; GC38 comprobante duplicado no crea ticket/correo/registro; crisis bloquea venta y alerta crítica una sola vez; el agente nunca confirma pagos; guard de visibilidad y validación de proveedor del catálogo.
+- [x] Evidencia determinista: **9 archivos / 87 tests en verde** (`npm test`, ~5.7 s; 2 archivos live omitidos): Fase 2 (53) + Fase 3 (34: control-plane 18 con 3 repeticiones, workflows 12 con 3 repeticiones, tools 4), `npx tsc --noEmit` OK.
+- [x] Evidencia viva Fase 3: **3/3 pasadas limpias** (`run-1797453380297`, `run-1797453460417`, `run-1797453540505`), 18 llamadas/pasada (9 semánticas + 9 comerciales), 54 llamadas finales, 314,405 entrada (277,760 caché)/11,516 salida ≈ **USD 0.0122** con caché (USD 0.0372 conservador). En las 3 pasadas: GC12 registra 1 ticket y 1 correo aunque se repita; GC38 1 comprobante/ticket/correo con duplicado; GC42/GC43 1 ticket crítico/correo; GC44 ticket con correo fallido y tras reintento `getRequestStatus` refleja `sent/2` sin duplicar ticket.
+- [x] Costo Fase 3 live acumulado (9 corridas con reporte, 80 llamadas, 481,586 tokens): ≈ USD 0.0215 con caché / USD 0.0563 conservador. Acumulado proyecto: ≈ **USD 0.727** con caché / ≈ USD 1.459 conservador (muy por debajo del tope USD 8).
+- [ ] Integrar el control plane con almacenamiento durable real del CRM/D1 y aislamiento multitenant (Fase 4), y ampliar escenarios de fallo/recuperación si se autoriza.
+- [ ] Evaluar Processors nativos solo si aparece una brecha de filtrado/transformación evidenciada (no fueron necesarios hasta ahora).
 
 Tareas:
 - Implementar tools deterministas de prueba (ticket/correo simulados/fixtures, catálogo, acciones) y evaluar Tools, Workflows y Processors para transiciones comerciales.

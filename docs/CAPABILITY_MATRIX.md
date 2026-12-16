@@ -166,3 +166,33 @@ Tarifas OpenRouter reverificadas el 2026-12-16 (`GET /api/v1/models`): `openai/g
 Costos calculados con `input` a 0.10/M, `cachedInputTokens` a 0.01/M y `output` a 0.50/M. En las 3 pasadas finales, suma de latencias de 102 llamadas por pasada: 432–512 s (promedio ≈ 4.2–5.0 s/llamada, incluye tool steps); duración wall del test 435–515 s. El juez LLM no se usó. Acumulado del proyecto (Fase 1 ≈ USD 0.0020 + Fase 2 ≈ USD 0.7033 caché) ≈ **USD 0.71** (≈ USD 1.41 conservador), muy por debajo del tope global USD 8.
 
 **Pendiente de Fase 2 / siguiente:** flujos con derivaciones/tickets/pagos simulados e idempotencia (Fase 3), aislamiento multitenant y configuración dinámica (Fase 4), escenarios Golden restantes y juez LLM selectivo cuando corresponda. Hasta ahora WM nativa cumple (incluida persistencia entre procesos); no se requiere extractor propio.
+
+
+## 6. Evidencia Fase 3 — Orquestación y control comercial (determinista + integración local, 2026-12-16)
+
+Entorno: Node `v24.22.1`, `vitest@5.1.2`; baseline y Fase 2 sin cambios funcionales (hashes del baseline sin cambios). `npx tsc --noEmit` OK.
+
+| Capacidad / regla | Evidencia | Resultado |
+|---|---|---|
+| Control plane determinista propio | `src/phase3/control-plane.ts`: estado por tenant/thread, selección/pago/crisis, tickets, correos simulados, comprobantes, claves de idempotencia, snapshot/restore | ✅ (necesario: Mastra Tools/Workflows no aportan modelo de tickets/idempotencia de dominio) |
+| Tools nativas de Mastra | `createTool` en `src/phase3/tools.ts`, con `inputSchema`/`outputSchema` Zod, `requestContext` tenant/thread y `outputValidation: 'warn'` en efectos | ✅ |
+| Workflows nativos de Mastra | `createWorkflow`/`createStep` en `src/phase3/workflows.ts`: derivación, reintento pendiente, crisis y revisión de comprobante; ejecutados localmente con `createRun()/start()` | ✅ |
+| Derivación idempotente | Mismo motivo/hilo reutiliza ticket abierto sin nuevo correo (3/3 repeticiones); detalle material nuevo actualiza y notifica una vez; hilos/tenants distintos aislados | ✅ |
+| GC44 fallo/reintento durable | Ticket persistido + correo `failed` (`attempts:1`), snapshot/restore + reintento `sent` (`attempts:2`) sin ticket nuevo; fallo persistente se reporta como `failed` sin ocultar | ✅ |
+| GC38 comprobante duplicado | Igual compra+comprobante devuelve `duplicate` sin nuevo ticket/correo/registro; comprobante distinto no se asume duplicado; nunca marca pago verificado | ✅ |
+| Crisis | `activateCrisis` crea 1 ticket `critical` + 1 correo `call_center` `critical`; repetición reutiliza; bloquea nuevas derivaciones comerciales y selección; `composeCrisisSafetyResponse` no depende del transporte/correo; `canSendPaymentData`/`canConfirmPaymentByAgent` | ✅ |
+| Evitar acciones prematuras/inventadas | Tools derivan `purchaseKey` del estado del hilo; la tool de comprobante no acepta compra inventada; la tool de crisis no cotiza; el agente solo informa estado real (`getRequestStatus`) y corrige `failed/pending` sin afirmar envío | ✅ (verificado en vivo) |
+| Suite determinista | **9 archivos / 87 tests, 0 fallos** (`npm test`, ~5.7 s; 2 archivos/2 tests live omitidos sin flags). Fase 3: 34 tests (18 control plane × 3 repeticiones, 12 workflows × 3 repeticiones, 4 tools) | ✅ |
+| Prueba viva Fase 3 | `tests/phase3/live/phase3-live.test.ts` (gated `PHASE3_LIVE=1`, `npm run test:phase3:live`): **3/3 pasadas limpias** (`run-1797453380297`, `run-1797453460417`, `run-1797453540505`), 4 escenarios adaptados (GC12, GC38, GC42/GC43, GC44), 9 turnos y 18 llamadas por pasada (54 totales), 71–83 s wall, Structured Output strict 27/27, 0 fugas internas en 27 respuestas | ✅ |
+| Uso real de tools en vivo | GC12: t1 sin ticket prematuro; t2 `requestDerivation` → 1 ticket/1 correo; t3 reutiliza. GC38: `submitPaymentReceipt` → 1 comprobante `pending_review`, 1 ticket, 1 correo; duplicado reutiliza. GC42/GC43: `activateCrisisProtocol` → 1 ticket crítico, 1 correo crítico `sent`; 2º turno reutiliza. GC44: `requestDerivation` con correo `failed` → reintento fuera del LLM → `getRequestStatus` responde `sent/2` sin duplicar ticket | ✅ |
+| Límites / pendientes | `SimulatedEmailTransport` y snapshot en memoria son fixtures locales; falta adapter durable real (CRM/D1) y aislamiento multitenant (Fase 4). `Processors` no fueron necesarios; evaluar solo si aparece brecha | ⚠️ pendiente de Fase 4 |
+
+Tarifas OpenRouter reverificadas el 2026-12-16 (`GET /api/v1/models`): `openai/gpt-6-luna` prompt USD 0.10/M, completion USD 0.50/M, lectura de caché USD 0.01/M.
+
+| Consumo | Entrada | Caché leída | Salida | Total tokens | Costo estimado (caché) | Costo conservador (sin descuento) |
+|---|---:|---:|---:|---:|---:|---:|
+| **3 pasadas finales Fase 3 (4 escenarios, 54 llamadas)** | **314,405** | **277,760** | **11,516** | **325,921** | **≈ USD 0.0122** | **USD 0.0372** |
+| Corridas diagnósticas Fase 3 (6 corridas con reporte, 26 llamadas) | 146,752 | 109,738 | 8,913 | 155,665 | ≈ USD 0.0093 | ≈ USD 0.0191 |
+| **Total Fase 3 live acumulado (9 corridas, 80 llamadas)** | **461,157** | **387,498** | **20,429** | **481,586** | **≈ USD 0.0215** | **≈ USD 0.0563** |
+
+Costos calculados con `input` a 0.10/M, `cachedInputTokens` a 0.01/M y `output` a 0.50/M. El juez LLM no se usó. Acumulado del proyecto: Fase 1 ≈ USD 0.0020 + Fase 2 ≈ USD 0.7033 + Fase 3 ≈ USD 0.0215 ≈ **USD 0.727 con caché** (≈ USD 1.459 conservador), muy por debajo del tope global USD 8. Detalle de arquitectura en `DECISIONS.md` ADR-014 y `HANDOFF.md` §6.1.

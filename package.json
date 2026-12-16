@@ -9,7 +9,8 @@
     "build": "mastra build",
     "start": "mastra start",
     "test": "vitest run",
-    "test:live": "vitest run tests/phase2/live/phase2-live.test.ts --reporter=verbose"
+    "test:live": "vitest run tests/phase2/live/phase2-live.test.ts --reporter=verbose",
+    "test:phase3:live": "vitest run tests/phase3/live/phase3-live.test.ts --reporter=verbose"
   },
   "keywords": [],
   "author": "",
