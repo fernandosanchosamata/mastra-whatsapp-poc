@@ -53,8 +53,8 @@ Registro de decisiones del laboratorio. Cada nueva decisión debe incluir contex
 
 - **Fecha:** 2026-12-15 · **Estado:** Aceptada
 - **Contexto:** Los IDs de modelos cambian; la skill exige verificarlos con `provider-registry.mjs` antes de usarlos. El usuario definió principal y juez.
-- **Decisión:** Usar `openrouter/openai/gpt-6-luna` como modelo principal y `openrouter/anthropic/claude-haiku-5.5` como juez, verificados en registry el 2026-12-15. Registrar costo/latencia por ejecución; recalcular tarifas antes de lotes.
-- **Consecuencias:** Si un modelo cambia de disponibilidad/precio, actualizar esta decisión y las estimaciones.
+- **Decisión:** Usar `openrouter/openai/gpt-6-luna` como modelo principal y `openrouter/anthropic/claude-haiku-5.5` como juez, verificados en registry el 2026-12-15. Registrar costo/latencia por ejecución; recalcular tarifas antes de lotes. **Actualización 2026-12-16:** el usuario descartó Gemini para el laboratorio; no se usará `gemini-2.5-flash-lite` ni comparaciones con ese modelo.
+- **Consecuencias:** Si un modelo cambia de disponibilidad/precio, actualizar esta decisión y las estimaciones. Tarifas de gpt-6-luna reverificadas el 2026-12-16 vía API pública de OpenRouter: 0.10/0.50/0.01 USD por millón (entrada/salida/caché lectura).
 
 ## ADR-008 — Aislamiento multitenant como requisito de diseño (solución pendiente en Fase 4)
 
@@ -94,7 +94,7 @@ Registro de decisiones del laboratorio. Cada nueva decisión debe incluir contex
 
 ## ADR-012 — Fase 2: núcleo determinista propio mínimo, contrato semántico ampliado y WM estricta
 
-- **Fecha:** 2026-12-16 · **Estado:** Aceptada (en ejecución)
+- **Fecha:** 2026-12-16 · **Estado:** Aceptada (implementada y verificada localmente 2026-12-16)
 - **Contexto:** Fase 2 requiere demostrar estado conversacional persistente, interpretación semántica multi-intención y slot filling, sin delegar reglas comerciales críticas al LLM y sin tocar el baseline. En local no aplica el límite de CPU de Workers Free.
 - **Decisión:**
   1. **Fixture de catálogo/políticas sintético** en `src/phase2/fixtures/catalog.ts` con precios/sesiones de `GOLDEN_CONVERSATIONS.md` §1.1 y política determinista `selectCategory`: predeterminada `senior`; opción económica solo ante solicitud explícita y si es estrictamente más barata; mayor especialización solo ante solicitud explícita. La cotización pública excluye la categoría interna.
@@ -102,4 +102,11 @@ Registro de decisiones del laboratorio. Cada nueva decisión debe incluir contex
   3. **Contrato semántico ampliado e independiente** (`src/phase2/schemas/semantic.ts`) con multi-intención, correcciones, ambigüedad, información faltante, modalidad, destinatario, crisis y referencias contextuales; se interpreta por turno y **no se persiste**. El `semanticSchema` y el `semanticAgent` del baseline permanecen sin cambios.
   4. **Working Memory Zod estricta** (`src/phase2/schemas/working-memory.ts`) con slots comerciales (servicio, categoría interna, precio, sesiones, edad, destinatario, modalidad, preferencia, antecedentes); `.strict()` rechaza `intenciones` u otras claves (ADR-004). Merge determinista propio para tests y contexto público sin categoría interna.
   5. **Tests deterministas primero** con `vitest` (devDependency fijada `5.1.2`, script `npm test`), sin llamadas LLM. Las pruebas con modelo/juez se harán después, con estimación y registro de costos por lote.
-- **Consecuencias:** El núcleo comercial de Fase 2 es reproducible sin costo ni red. El agente y la persistencia real de WM en Mastra se validarán en local (Node/workerd + LibSQL/D1 local) en los siguientes pasos de la fase, comparando el estado esperado con estos helpers deterministas.
+- **Consecuencias:** El núcleo comercial de Fase 2 es reproducible sin costo ni red. Se implementaron además dos agentes locales en `src/phase2/agents.ts` (intérprete semántico strict sin memoria + agente comercial con `Memory` nativa sobre `LibSQLStore` local y WM Zod scope `thread`), sin modificar el baseline ni registrarlos en `src/mastra/index.ts`. La prueba viva `tests/phase2/live/phase2-live.test.ts` (gated `PHASE2_LIVE=1`) pasó 3/3 en 5 escenarios Golden adaptados: 0 fugas internas, WM actualizada por tool y sin estados obsoletos; costo ≈ USD 0.0147 (caché) / USD 0.0287 (conservador) incluyendo un ensayo inicial. No se requiere extractor propio.
+
+## ADR-013 — Working Memory scope `thread` para estado conversacional de Fase 2; `resource` evaluado
+
+- **Fecha:** 2026-12-16 · **Estado:** Aceptada
+- **Contexto:** Fase 2 pedía evaluar `thread` vs `resource` scope. Con `LibSQLStore` local y `workingMemorySchema`, se probaron ambos scopes de forma determinista (`tests/phase2/memory-scope.test.ts`): `thread` persiste en el hilo y no se filtra a otro hilo; `resource` persiste entre hilos del mismo recurso y se aísla entre recursos distintos (2/2 OK). En el Worker con D1 el scope `thread` ya estaba verificado; `resource` no figura soportado para D1.
+- **Decisión:** Usar `scope: 'thread'` para el estado conversacional/slots comerciales de Fase 2 (una conversación = una venta en curso; evita arrastrar selección/precio entre conversaciones y mantiene compatibilidad con D1/Worker local). El scope `resource` queda disponible como opción nativa en LibSQL para datos de perfil estables a futuro (p. ej. preferencias del cliente), a evaluar en Fase 4 junto con el aislamiento multitenant.
+- **Consecuencias:** El estado comercial se aísla por `threadId` + namespacing de tenant; no se comparte entre conversaciones. Si en Fase 4 se decide recordar preferencias entre hilos, se necesitará storage compatible con `mastra_resources` (LibSQL/Postgres/etc.) o un diseño separado para Workers/D1.

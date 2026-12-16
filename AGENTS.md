@@ -11,7 +11,7 @@ No es todavía el producto definitivo. Solo se implementa lo necesario para repr
 - **Fase 0 completada** (2026-12-15) y **Fase 1 completada local+remoto** (2026-12-16). **Fase 2 en curso en local** (autorizada por el usuario el 2026-12-16).
 - **Fase 1:** Worker aislado en `workers/cloudflare-smoke/` con Hono + `@mastra/hono` + `cf` + D1; smoke local+remoto verificado (auth 401/200, OpenRouter, historial, Structured Output Zod, WM Zod scope `thread` con persistencia, tool calling), startup remoto 194–262 ms, 0 errores. Evidencia en `docs/CAPABILITY_MATRIX.md` §4. **Recursos remotos eliminados (2026-12-16)** con confirmación: `cloudflare-smoke` y `cloudflare-smoke-db`; solo quedan los recursos preexistentes intactos.
 - **Plan Free confirmado (2026-12-16):** el remoto no es viable para carga sostenida (9/31 requests > 10 ms de CPU; máx. 565 ms). Desarrollo y pruebas en local (`cf dev` + D1 local / Node). Producción requerirá Workers Paid (autorización expresa) u otro runtime.
-- **Fase 2 (determinista, en curso):** `src/phase2/` con fixture de catálogo/políticas, guard de visibilidad de categorías internas, contrato semántico ampliado y WM Zod estricta (rechaza intenciones); tests `vitest@5.1.2` en `tests/phase2/` (5 archivos / 44 tests en verde). Ver `docs/HANDOFF.md` §6 y `docs/CAPABILITY_MATRIX.md` §5.
+- **Fase 2 (en curso en local, integración LLM verificada):** `src/phase2/` con fixture de catálogo/políticas, guard de visibilidad, contrato semántico ampliado, WM Zod estricta y agentes locales (`agents.ts`: intérprete strict + agente comercial con Memory/LibSQL scope `thread`). Tests deterministas `vitest@5.1.2` en `tests/phase2/` (6 archivos / 47 tests en verde, sin costo). Prueba viva `tests/phase2/live/phase2-live.test.ts` (gated `PHASE2_LIVE=1`, `npm run test:live`): 5 escenarios Golden adaptados (GC07/GC26/GC45/GC46/GC42), 3/3 pasadas limpias, 0 fugas internas; gasto Fase 2 live ≈ USD 0.0147 con caché (USD 0.0287 conservador). Detalle en `docs/HANDOFF.md` §6 y `docs/CAPABILITY_MATRIX.md` §5.
 - El baseline existente se conserva sin refactorizar (hashes sin cambios).
 
 ## Restricciones críticas
@@ -69,7 +69,8 @@ Existen `src/phase2/` (núcleo determinista de Fase 2) y `tests/phase2/` (Vitest
 ## Comandos
 
 ```powershell
-npm test             # Vitest determinista (tests/**/*.test.ts)
+npm test             # Vitest determinista (tests/**/*.test.ts; live omitido)
+$env:PHASE2_LIVE='1'; npm run test:live   # integración Fase 2 con LLM real (OpenRouter, cuesta tokens)
 npm run dev          # Mastra Studio local (http://localhost:4111)
 npm run build        # build de Mastra
 # Worker aislado Fase 1:
@@ -84,8 +85,8 @@ Entorno verificado (2026-12-16): Node `v24.22.1`, npm `11.19.1`, Vitest `5.1.2`.
 
 ## Modelos
 
-Verificados en el registry de la skill (2026-12-15) como `openrouter/openai/gpt-6-luna` (principal) y `openrouter/anthropic/claude-haiku-5.5` (juez). OpenRouter los publica ambos a USD 0.10/M tokens de entrada y USD 0.50/M tokens de salida (lectura de caché USD 0.01/M); reverificar tarifas antes de ejecutar lotes.
+Verificados en el registry de la skill (2026-12-15) como `openrouter/openai/gpt-6-luna` (principal) y `openrouter/anthropic/claude-haiku-5.5` (juez). Tarifas reverificadas vía API pública de OpenRouter el 2026-12-16 para gpt-6-luna: USD 0.10/M tokens de entrada, USD 0.50/M de salida y USD 0.01/M de lectura de caché; reverificar antes de ejecutar lotes. **Gemini descartado por decisión del usuario (2026-12-16): no se usará en el laboratorio** (ADR-007).
 
 ## Próximo paso
 
-Fase 2 autorizada y en curso en local: integrar el contrato semántico ampliado y la WM Zod en un agente/configuración local de Fase 2 (sin tocar el baseline), validar persistencia real y ejecutar escenarios Golden con estimación/registro de costos por lote. No usar Cloudflare remoto para carga sostenida; los recursos de prueba ya fueron eliminados. Ver `docs/HANDOFF.md` §6–8, `docs/DISCOVERY_PLAN.md` §7 y `docs/DECISIONS.md` ADR-011/ADR-012.
+Fase 2 en curso en local: ampliar la prueba viva a los escenarios Golden restantes (GC01, GC04, GC11, etc.), verificar persistencia de WM tras reinicio de proceso y mantener checks deterministas/guard como bloqueantes con estimación y registro de costos por lote. No usar Cloudflare remoto para carga sostenida; los recursos de prueba ya fueron eliminados. No usar Gemini. Ver `docs/HANDOFF.md` §6–8, `docs/DISCOVERY_PLAN.md` §7 y `docs/DECISIONS.md` ADR-007/ADR-011/ADR-012/ADR-013.

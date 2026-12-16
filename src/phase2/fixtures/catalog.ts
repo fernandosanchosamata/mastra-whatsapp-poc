@@ -198,6 +198,38 @@ export function formatPublicQuote(publicQuote: PublicQuote): string {
 export type CategoryRequest = 'default' | 'cheaper' | 'more_experience';
 
 /**
+ * Resumen público del catálogo para prompts/plantillas. Nunca incluye
+ * etiquetas de categoría interna: solo tarifa estándar y, si existe y es más
+ * barata, la condición para ofrecer la alternativa económica.
+ */
+export function getPublicPriceSummary(catalog: CatalogFixture = CATALOG_FIXTURE): string[] {
+  const lines: string[] = [];
+  for (const service of catalog.services) {
+    if (!service.active) continue;
+    const defaultCategory = selectCategory(service.id, 'default', catalog);
+    const standard = resolveQuote(service.id, defaultCategory, catalog).publicQuote;
+    lines.push(`- ${formatPublicQuote(standard)}`);
+
+    const cheaperCategory = selectCategory(service.id, 'cheaper', catalog);
+    if (cheaperCategory !== defaultCategory) {
+      const cheaper = resolveQuote(service.id, cheaperCategory, catalog).publicQuote;
+      if (cheaper.price < standard.price) {
+        const sessions =
+          cheaper.sessions === undefined
+            ? ''
+            : cheaper.sessions === 1
+              ? ' (1 sesión)'
+              : ` (${cheaper.sessions} sesiones)`;
+        lines.push(
+          `  - Solo si el cliente pide explícitamente una opción más económica: ${formatSoles(cheaper.price)}${sessions}`,
+        );
+      }
+    }
+  }
+  return lines;
+}
+
+/**
  * Política de selección de categoría (GOLDEN §1.2–1.3):
  * - `senior` (predeterminada) salvo solicitud explícita.
  * - `junior` solo ante solicitud explícita de una opción más económica y solo si

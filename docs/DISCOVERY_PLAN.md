@@ -23,7 +23,7 @@ Fuera de alcance: producto definitivo, CRM completo, investigación no relaciona
 |---|---|---|
 | 0 — Preparación | ✅ Completada (2026-12-15) | Inventario, skill verificada, Golden revisado, estructura documental, escenarios, presupuesto y plan Cloudflare |
 | 1 — Cloudflare Workers | ✅ Completada (2026-12-15/16) | Smoke local+remoto; Free confirmado → local-first (ADR-011); recursos remotos eliminados (2026-12-16) |
-| 2 — Conversation Management | 🔄 En curso (2026-12-16, local) | Fixture, contrato semántico ampliado, WM Zod estricta y tests deterministas base; faltan pruebas con agente/Mastra en local |
+| 2 — Conversation Management | 🔄 En curso (2026-12-16, local) | Fixture/contrato/WM + agentes locales; 5 escenarios Golden (extractos) 3/3 pasadas con gpt-6-luna; pendiente completar Golden/flujos |
 | 3 — Orquestación y control comercial | Pendiente | Tools, Workflows, Processors; reglas deterministas vs LLM |
 | 4 — Configuración dinámica y conocimiento | Pendiente | Request Context, instrucciones por negocio, catálogo, aislamiento por tenant, RAG |
 | 5 — Evaluación integral y conclusiones | Pendiente | Golden seleccionados, costos/latencia, arquitectura recomendada |
@@ -123,19 +123,22 @@ Selección inicial de 5–10 escenarios que cubren las capacidades de Fases 2–
 ### Fase 2 — Conversation Management
 
 **Estado (2026-12-16): en curso en local (autorización humana recibida).**
-- [x] Fixture de catálogo/políticas sintético y política determinista de categoría (`src/phase2/fixtures/catalog.ts`).
+- [x] Fixture de catálogo/políticas sintético y política determinista de categoría (`src/phase2/fixtures/catalog.ts`), con resumen público para prompts sin etiquetas internas.
 - [x] Guard determinista de visibilidad de categorías internas (`src/phase2/guards/visibility.ts`).
 - [x] Contrato semántico ampliado (multi-intención, correcciones, ambigüedad, información faltante, crisis, referencias contextuales) sin tocar el baseline (`src/phase2/schemas/semantic.ts`).
 - [x] Working Memory Zod estricta con slots comerciales y rechazo de intenciones persistidas (`src/phase2/schemas/working-memory.ts`).
-- [x] `vitest@5.1.2` + `npm test`: 5 archivos / 44 tests deterministas en verde (catálogo, política, schema semántico, WM, visibilidad, checks Golden GC04/GC07/GC26/GC29/GC30/GC42/GC45/GC46).
-- [ ] Integrar el contrato/WM en un agente local de Fase 2 y ejecutar escenarios Golden con LLM (estimación + registro de costos por lote); probar `thread` vs `resource` scope en LMastra local si aplica.
-- [ ] Evaluar consistencia de `updateWorkingMemory` y multi-intención real con el modelo; solo investigar extractores/Observational Memory si hay brecha evidenciada.
+- [x] `vitest@5.1.2` + `npm test`: 6 archivos / 47 tests deterministas en verde (catálogo, política, schema semántico, WM, visibilidad, scopes thread/resource con LibSQL y checks Golden GC04/GC07/GC26/GC29/GC30/GC42/GC45/GC46).
+- [x] Agentes locales de Fase 2 (`src/phase2/agents.ts`): Semantic Interpreter strict + agente comercial con Memory/Zod scope `thread` sobre LibSQL local; prueba viva `tests/phase2/live/phase2-live.test.ts` (gated por `PHASE2_LIVE=1`).
+- [x] Ejecución real con `gpt-6-luna`: 5 escenarios adaptados (GC07/GC26/GC45/GC46/GC42), 11 turnos, **3/3 pasadas limpias**, 0 fugas internas, WM sin estados obsoletos y `updateWorkingMemory` en 10/10 turnos con cambios; 88 llamadas totales (incluye ensayo inicial) ≈ **USD 0.0147** con caché / USD 0.0287 conservador; detalle en `CAPABILITY_MATRIX.md` §5.1.
+- [x] Scopes `thread` vs `resource` evaluados con Memory nativa + LibSQL: ambos persisten y aíslan; se elige `thread` para estado conversacional de Fase 2 (ADR-013).
+- [ ] Ampliar a los escenarios Golden restantes (GC01, GC04, GC11, etc.), persistencia tras reinicio de proceso y flujos con derivaciones/pagos simulados (Fase 3).
+- [ ] Solo investigar extractores/Observational Memory si aparece una brecha evidenciada (hasta ahora WM nativa cumple; no se requiere extractor propio).
 
 Tareas:
 - Definir fixture de catálogo/políticas sintético (precios y condiciones de `GOLDEN_CONVERSATIONS.md` §1.1 + fixtures indicados por escenario).
 - Ampliar el contrato del Semantic Interpreter (intenciones múltiples, referencias contextuales, correcciones, ambigüedad, información faltante) sin persistir intenciones en WM.
 - Probar Working Memory con Zod para slot filling (servicio, categoría interna, precio, edad, destinatario, preferencias, antecedentes) y conservación de estado; evaluar `thread` vs `resource` scope.
-- Reproducir hallazgos previos con pruebas automatizadas y repetidas: GPT-6 Luna vs comportamiento de Gemini 2.5 Flash Lite solo si se decide comparar; consistencia de `updateWorkingMemory`.
+- Reproducir hallazgos previos con pruebas automatizadas y repetidas: consistencia de `updateWorkingMemory` y del contrato semántico con GPT-6 Luna (Gemini descartado por decisión del usuario 2026-12-16; ADR-007).
 - Solo si las pruebas muestran brechas: investigar Memory Extractors u Observational Memory.
 
 Criterios de aceptación:
@@ -211,7 +214,7 @@ Supuestos conservadores (a recalibrar con el primer smoke real):
 
 Notas:
 - Los tokens de razonamiento facturados (si aplican), reintentos, prompts largos y caché alteran la estimación; recalcular con uso real tras el smoke y cada lote.
-- Gasto actual de LLM del proyecto: **USD 0** en Fase 0; **≈ USD 0.0020 estimados** en Fase 1 local+remoto (12 requests HTTP / 19 steps, 14,874 tokens totales; ver `CAPABILITY_MATRIX.md` §4) al cierre del smoke remoto del 2026-12-16.
+- Gasto actual de LLM del proyecto: **USD 0** en Fase 0; **≈ USD 0.0020 estimados** en Fase 1 local+remoto (12 requests HTTP / 19 steps, 14,874 tokens totales; ver `CAPABILITY_MATRIX.md` §4) al cierre del smoke remoto del 2026-12-16; **≈ USD 0.0147** en Fase 2 live (4 corridas, 88 llamadas, 218,668 tokens totales con 155,061 de caché; USD 0.0287 conservador sin descuento de caché; ver §5.1) al 2026-12-16. Acumulado ≈ **USD 0.0167** (caché) / USD 0.0307 (conservador), muy por debajo del tope global USD 8.
 - Controles: tope de pasos por llamada (propuesta: agente ≤8, intérprete 1), límite de tokens de salida, ≤1 reintento por llamada, estimación previa por lote, registro de tokens/costo/latencia y detención automática al llegar a USD 8 (o al sub-límite de fase).
 
 ## 10. Revisión solicitada antes de Fase 1

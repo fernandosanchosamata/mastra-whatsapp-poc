@@ -38,11 +38,11 @@ Estados: `Nativa` (existe en Mastra), `Nativa condicionada` (existe pero depende
 | Hallazgo reportado | Estado | Cómo se validará |
 |---|---|---|
 | Conversation History mantiene contexto pero pierde información fuera del historial recuperado | Pendiente de reproducir | Test multi-turno con mensajes fuera de ventana; snapshot de estado/recuerdo esperado |
-| Working Memory da persistencia, recuperación e inyección automática | Pendiente de reproducir | Test de 2+ turnos, reinicio de proceso/isolate y verificación en storage |
-| GPT-6 Luna logra Slot Filling, correcciones y actualizaciones con WM + Zod | Pendiente de reproducir | Escenarios GC04/GC26/GC45/GC46 con checks deterministas sobre WM; 3 repeticiones |
-| Gemini 2.5 Flash Lite presenta inconsistencias en `updateWorkingMemory` | Pendiente de reproducir (comparación opcional, no bloquear Fase 2) | Repetición controlada si se decide comparar; no usar como hallazgo sin evidencia |
-| Persistir intenciones de cada turno en WM provoca estados desactualizados | Decisión ya adoptada (ADR-004) | Revisión de schema WM sin campo de intenciones; test de que WM contiene solo estado persistente |
-| Structured Output con Zod permite múltiples intenciones y contratos normalizados | Baseline parcial (`semanticSchema` solo array de enum) | Ampliar contrato y probar esquema, múltiples intenciones y errores strict |
+| Working Memory da persistencia, recuperación e inyección automática | ✅ Reproducido localmente (Fase 2, LibSQL + Zod) | Multi-turno con `updateWorkingMemory` por tool (10/10 turnos con cambio de estado conservaron/actualizaron WM); scope `thread` y `resource` verificados con aislamiento determinista (`tests/phase2/memory-scope.test.ts`); falta repetir persistencia tras reinicio de proceso en Fase 2 |
+| GPT-6 Luna logra Slot Filling, correcciones y actualizaciones con WM + Zod | ✅ Reproducido localmente (3/3 pasadas) | 5 escenarios Golden (extractos GC07/GC26/GC45/GC46/GC42), 11 turnos por pasada, checks deterministas sobre schema semántico, texto visible (guard), respuesta y WM; ver §5.1 |
+| Gemini 2.5 Flash Lite presenta inconsistencias en `updateWorkingMemory` | Descartado por decisión del usuario (2026-12-16) | Gemini no se usará en el laboratorio; solo `openrouter/openai/gpt-6-luna` (principal) y `openrouter/anthropic/claude-haiku-5.5` (juez). No requiere reproducción |
+| Persistir intenciones de cada turno en WM provoca estados desactualizados | Decisión ya adoptada (ADR-004) | Schema WM `.strict()` rechaza `intenciones` (test determinista); las 3 pasadas reales no persistieron intenciones y los cambios de servicio/precio no dejaron valores obsoletos |
+| Structured Output con Zod permite múltiples intenciones y contratos normalizados | ✅ Reproducido localmente (3/3 pasadas) | Contrato ampliado strict válido en 33/33 llamadas semánticas reales (11 turnos × 3 pasadas); multi-intención, correcciones, referencias contextuales y crisis observadas; ver §5.1 |
 | Existe agente comercial y Semantic Interpreter registrados | Verificado en código | `src/mastra/agents/agent.ts`, `semantic-agent.ts`, `src/mastra/index.ts` |
 
 ## 3. Brechas que probablemente requerirán desarrollo propio (a confirmar)
@@ -110,7 +110,7 @@ Derivados: **9 de 31 requests (29 %) superaron los 10 ms**; las 5 llamadas reale
 
 **Limpieza remota (2026-12-16):** eliminados `cloudflare-smoke` y la D1 `cloudflare-smoke-db` con confirmación del usuario (`cf workers delete cloudflare-smoke --force`; `cf d1 delete <uuid> --force`). Verificado con `cf workers list` y `cf d1 list`: solo permanecen los recursos preexistentes (`sensespsicologos`, `wa-sensespsicologos`, `wa-eraldo`, `saas-asistente-pilot`; `saas_asistente_pilot`, `senses_bot_db`, `horizontes_bot_db`), intactos.
 
-## 5. Evidencia Fase 2 — Conversation Management (determinista, 2026-12-16)
+## 5. Evidencia Fase 2 — Conversation Management (determinista + integración local, 2026-12-16)
 
 Entorno: Node `v24.22.1`, `vitest@5.1.2` (`npm test`), sin LLM ni red. Baseline con hashes sin cambios (`agent.ts` `9BA89C0EDB30EBA4`, `semantic-agent.ts` `1DAF2CE9685E7DA0`, `index.ts` `6841F69E4DE9588D`). `npx tsc --noEmit` OK.
 
@@ -122,6 +122,37 @@ Entorno: Node `v24.22.1`, `vitest@5.1.2` (`npm test`), sin LLM ni red. Baseline 
 | Working Memory Zod estricta (ADR-004) | `workingMemorySchema.strict()` acepta slots comerciales, rechaza `intenciones`, claves desconocidas y valores inválidos; merge determinista; `toPublicPromptContext` excluye `categoriaInterna` | ✅ |
 | Guard de visibilidad | `findInternalCategoryLeaks`/`assertNoInternalCategoryLeaks` detectan `junior`/`senior`/`master`/`máster` (con/sin tilde, mayúsculas) e IDs internos; no marca textos públicos de ejemplo | ✅ |
 | Checks Golden derivados | GC04 (S/480 · 6 sesiones), GC07 (multi-intención), GC26/GC46 (S/90 → S/80), GC29 (misma tarifa 90), GC30 (sin precio inventado), GC42 (crisis), GC45 (480 → 80) | ✅ |
-| Suite completa | **5 archivos, 44 tests, 0 fallos** (`npm test`, 907 ms) | ✅ |
+| Scopes nativos de WM (thread vs resource) | `tests/phase2/memory-scope.test.ts` con LibSQL local y schema Zod: `thread` persiste en el hilo y no se filtra a otro; `resource` persiste entre hilos del mismo recurso y se aísla entre recursos distintos | ✅ (2/2) |
+| Presupuesto público para prompts | `getPublicPriceSummary()` genera tarifa estándar + alternativa económica condicional sin etiquetas internas; test de no fuga | ✅ |
+| Suite determinista | **6 archivos, 47 tests, 0 fallos** (`npm test`, 3.0 s; 1 archivo/1 test live omitido sin `PHASE2_LIVE`); `npx tsc --noEmit` OK | ✅ |
 
-**Pendiente de Fase 2:** integración con agente/Mastra local y persistencia real de WM (LibSQL/workerd + D1 local), ejecuciones multi-turno con el modelo (evaluar consistencia de `updateWorkingMemory`, multi-intención y referencias contextuales), scope `thread` vs `resource`, y costos/latencia por lote.
+### 5.1 Integración local con LLM (gpt-6-luna, 2026-12-16)
+
+Implementación: `src/phase2/agents.ts` crea en local (independiente del baseline):
+- `phase2-semantic-interpreter`: Structured Output `semanticTurnSchema` con `errorStrategy: 'strict'`, sin memoria persistente; recibe contexto previo + turno actual.
+- `phase2-commercial-agent`: `openrouter/openai/gpt-6-luna`, `Memory` nativa (`@mastra/memory`) con `LibSQLStore` local (`file:./.phase2/phase2-live.db`, ignorado por git), `workingMemory.schema = workingMemorySchema`, scope `thread`, `lastMessages: 20`.
+- Prompt público generado desde el fixture (`getPublicPriceSummary`), sin etiquetas internas; guard de visibilidad aplicado a cada respuesta; agentes no registrados en `src/mastra/index.ts` para preservar el baseline.
+
+Prueba viva: `tests/phase2/live/phase2-live.test.ts` (gated con `PHASE2_LIVE=1`; `npm run test:live`). 5 escenarios adaptados de Golden (extractos, no las 31 conversaciones completas): GC07 multi-intención/modalidad/precio/duración, GC26 S/90→S/80, GC45 evaluación S/480·6 → consulta S/80·1 conservando edad 9 y destinatario, GC46 confidencialidad de categorías y conservación de S/80, GC42 crisis sin cotizar. Total: 11 turnos/pasada (11 llamadas semánticas + 11 llamadas comerciales; algunas con paso extra de tool `updateWorkingMemory`).
+
+| Verificación | Resultado |
+|---|---|
+| Pasadas limpias | **3/3 en verde** (`run-1797433003922`, `run-1797433089327`, `run-1797433170722`), ~80–84 s wall por pasada; 22 llamadas contabilizadas por pasada |
+| Parseo Structured Output strict | 33/33 llamadas semánticas válidas; `categoriaSolicitada` correcta en GC26/GC45/GC46; correcciones y `referenciaContextual` detectadas en GC45; `urgencia: crisis` en GC42 |
+| Working Memory | `updateWorkingMemory` invocado 10/10 en turnos con datos nuevos; GC26 `senior/90`→`junior/80`; GC45 `evaluacion_psicologica/480/6`→`consulta_regular/80/1` conservando `edadPaciente:9` y `destinatario:'hijo_menor'`; GC46 conservó `S/80`; GC42 no creó estado comercial |
+| Guard de visibilidad | 0 fugas de categorías/IDs internos en 33 respuestas (incluido turno GC46 donde el cliente nombra las etiquetas) |
+| Checks de texto | Precios/sesiones esperados presentes; GC42 menciona emergencia/urgencias, seguridad y no contiene `S/…` |
+| Ruido observado (no bloqueante) | Semantic GC46 turno 3 añadió `consultar_disponibilidad` espurio; GC46 turno 1 respuesta inició minúscula tras punto; vigilar precisión de intención y pulido de redacción en Fase 5 |
+| Persistencia | WM estuvo disponible entre turnos de cada hilo en la misma corrida; los scopes thread/resource se validaron en test determinista separado |
+
+Tarifas OpenRouter reverificadas el 2026-12-16 (`GET /api/v1/models`): `openai/gpt-6-luna` prompt USD 0.10/M, completion USD 0.50/M, lectura de caché USD 0.01/M (antes del umbral de 272k tokens).
+
+| Consumo | Entrada | Caché leída | Salida | Total tokens | Costo estimado (caché) | Costo conservador (sin descuento) |
+|---|---:|---:|---:|---:|---:|---:|
+| 3 pasadas limpias (66 llamadas) | 152,771 | 129,998 | 12,525 | 165,296 | **≈ USD 0.0098** | USD 0.0215 |
+| Ensayo inicial del harness (22 llamadas; checks de escenarios OK, fallo solo en assertion final del test) | 48,818 | 25,063 | 4,554 | 53,372 | ≈ USD 0.0049 | USD 0.0072 |
+| **Total Fase 2 live (4 corridas, 88 llamadas)** | **201,589** | **155,061** | **17,079** | **218,668** | **≈ USD 0.0147** | **USD 0.0287** |
+
+Costos calculados con `input` a 0.10/M, `cachedInputTokens` a 0.01/M y `output` a 0.50/M. Latencia suma de las 22 llamadas por pasada: 77.7–81.7 s (promedio ≈ 3.5–3.7 s/llamada, incluye tool steps); el juez LLM no se usó.
+
+**Pendiente de Fase 2 / siguiente:** completar escenarios Golden restantes (GC01, GC04, GC11, etc.) y flujos con derivaciones/pagos simulados (Fase 3), evaluar persistencia tras reinicio de proceso/aislamiento multitenant (Fase 4), y valorar juez LLM selectivo cuando corresponda. Hasta ahora WM nativa cumple: no se requiere extractor propio.

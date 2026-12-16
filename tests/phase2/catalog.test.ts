@@ -3,6 +3,7 @@ import {
   CATALOG_FIXTURE,
   formatPublicQuote,
   formatSoles,
+  getPublicPriceSummary,
   quote,
   resolveQuote,
   selectCategory,
@@ -81,6 +82,20 @@ describe('fixture de catálogo (GOLDEN §1.1)', () => {
       ),
     };
     expect(() => resolveQuote('evaluacion_psicologica', 'senior', inactiveCatalog)).toThrow(/inactivo/);
+  });
+});
+
+describe('resumen público del catálogo para prompts', () => {
+  it('incluye tarifa estándar y alternativa económica sin etiquetas internas', () => {
+    const lines = getPublicPriceSummary();
+    const text = lines.join('\n');
+    expect(lines).toContain('- Consulta o sesión regular: S/90 · 1 sesión');
+    expect(lines).toContain('  - Solo si el cliente pide explícitamente una opción más económica: S/80 (1 sesión)');
+    expect(lines).toContain('- Paquete de evaluación psicológica: S/480 · 6 sesiones');
+    expect(lines).toContain('  - Solo si el cliente pide explícitamente una opción más económica: S/450 (6 sesiones)');
+    expect(lines).toContain('- Atención familiar y de pareja: S/150');
+    expect(text).not.toMatch(/junior|senior|master|máster/i);
+    expect(lines.some((line) => line.includes('S/150 (') && line.includes('más económica'))).toBe(false);
   });
 });
 

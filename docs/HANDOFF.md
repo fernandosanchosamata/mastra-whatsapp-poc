@@ -1,11 +1,11 @@
 # Handoff — mastra-whatsapp-poc
 
-**Fecha:** 2026-12-16 · **Fase actual:** Fase 2 en curso (local, autorizada por el usuario) · **Siguiente:** integrar contrato semántico/WM en agente local y ejecutar escenarios Golden con registro de costos.
+**Fecha:** 2026-12-16 · **Fase actual:** Fase 2 en curso (local, autorizada por el usuario; integración con LLM verificada 3/3) · **Siguiente:** ampliar escenarios Golden (GC01, GC04, GC11, etc.) y persistencia tras reinicio; preparar Fase 3 (tools/workflows de control comercial). Gemini descartado por el usuario (2026-12-16).
 
 ## 1. Estado actual
 
 - Repositorio remoto GitHub (privado): `https://github.com/fernandosanchosamata/mastra-whatsapp-poc` — rama única `main`.
-- **Fase 0** cerrada y publicada (`71870e6`). **Fase 1** implementada, desplegada y verificada local y remotamente (commit `4e880ac` + cambios de corrección/documentación de esta sesión).
+- **Fase 0** cerrada y publicada (`71870e6`). **Fase 1** implementada, verificada local y remotamente y limpiada (commits `4e880ac`, `c0dd0ed`, `c7bf7cd`). **Fase 2** en curso en local: núcleo determinista + agentes locales + prueba viva 3/3 (`0d2b67a` y cambios de esta sesión).
 - **Worker desplegado:** `cloudflare-smoke` en `https://cloudflare-smoke.fernandosanchosamata.workers.dev`, con D1 dedicada `cloudflare-smoke-db` (UUID `11124ca5-c7af-4d05-9beb-10b0a17fbf25`). Secretos `OPENROUTER_API_KEY` y `SMOKE_AUTH_TOKEN` cargados con `cf deploy --secrets-file .dev.vars` (valores nunca impresos ni commiteados).
 - **Cuenta Cloudflare:** login OAuth autorizado por el usuario en su cuenta propia. Se crearon **solo recursos nuevos dedicados**. No se modificaron los Workers existentes (`sensespsicologos`, `wa-sensespsicologos`, `wa-eraldo`, `saas-asistente-pilot`) ni las D1 existentes (`senses_bot_db`, `horizontes_bot_db`, `saas_asistente_pilot`). No se habilitaron servicios pagos.
 - **Limpieza remota (2026-12-16):** con confirmación del usuario se eliminaron `cloudflare-smoke` y `cloudflare-smoke-db`. Verificado con `cf workers list` / `cf d1 list`: solo quedan los recursos preexistentes intactos. El código del Worker permanece en `workers/cloudflare-smoke/` como evidencia local (no desplegado).
@@ -76,35 +76,46 @@ cf auth whoami
 
 Smoke HTTP remoto con token leído de `.dev.vars` sin imprimirlo: health, `/api/agents` (401/401/200), `/smoke/storage` (401/200), `/smoke/chat` (3 turnos), `/smoke/structured` (2), GET/POST `/smoke/working-memory` (éxito, inválido 400, lectura tras redeploy). La consulta de CPU se hizo vía API GraphQL de Cloudflare con el token OAuth local, sin imprimirlo ni commitearlo.
 
-## 6. Fase 2 en curso — Conversation Management (determinista, 2026-12-16)
+## 6. Fase 2 en curso — Conversation Management (determinista + integración local, 2026-12-16)
 
-Autorización humana recibida para continuar Fase 2 en local. Se instaló `vitest@5.1.2` (devDependency fijada, script `npm test`) y se creó el núcleo determinista bajo `src/phase2/` (sin tocar el baseline; hashes verificados):
+Autorización humana recibida para continuar Fase 2 en local. Se instaló `vitest@5.1.2` (devDependency fijada, scripts `npm test` y `npm run test:live`) y se creó todo bajo `src/phase2/` y `tests/phase2/` (sin tocar el baseline; hashes verificados):
 
 | Archivo | Contenido |
 |---|---|
-| `src/phase2/fixtures/catalog.ts` | Catálogo sintético (GOLDEN §1.1), `resolveQuote`/`quote`, formato público, `selectCategory` (`senior` por defecto; económica solo explícita y estrictamente más barata; mayor especialización solo explícita) |
+| `src/phase2/fixtures/catalog.ts` | Catálogo sintético (GOLDEN §1.1), `resolveQuote`/`quote`, formato público, `getPublicPriceSummary` (prompt sin etiquetas internas), `selectCategory` (`senior` por defecto; económica solo explícita y estrictamente más barata; mayor especialización solo explícita) |
 | `src/phase2/guards/visibility.ts` | Guard determinista contra fuga de categorías internas (`junior`/`senior`/`master`/`máster` e IDs), normalizando tildes |
 | `src/phase2/schemas/semantic.ts` | Contrato semántico ampliado: 21 intenciones, multi-intención, correcciones, ambigüedad, información faltante, modalidad, destinatario, edad, crisis, referencias contextuales; `normalizeSemanticTurn` |
 | `src/phase2/schemas/working-memory.ts` | WM Zod `.strict()` con slots comerciales; rechaza `intenciones` y claves desconocidas; merge determinista; `toPublicPromptContext` sin categoría interna |
-| `src/phase2/index.ts` | Barrel de exports |
-| `tests/phase2/*.test.ts` | 5 archivos / 44 tests deterministas: catálogo, política, schema semántico, WM, visibilidad y checks Golden (GC04, GC07, GC26, GC29, GC30, GC42, GC45, GC46) |
+| `src/phase2/agents.ts` | Agentes locales Fase 2: `phase2-semantic-interpreter` (Structured Output strict) y `phase2-commercial-agent` (gpt-6-luna + `Memory`/`LibSQLStore` local + WM Zod scope `thread`); instrucciones con catálogo público y reglas de crisis/confidencialidad |
+| `src/phase2/index.ts` | Barrel de exports del núcleo determinista |
+| `tests/phase2/*.test.ts` | 6 archivos / 47 tests deterministas: catálogo/política, schema semántico, WM, visibilidad, checks Golden y scopes `thread`/`resource` con LibSQL |
+| `tests/phase2/live/phase2-live.test.ts` | Prueba viva gated `PHASE2_LIVE=1`: 5 escenarios Golden adaptados (GC07/GC26/GC45/GC46/GC42), 11 turnos, checks semánticos/texto/guard/WM y registro de tokens/costo/latencia en `.phase2/` |
 | `vitest.config.ts` | Config Vitest (`tests/**/*.test.ts`, entorno node) |
 
-Evidencia: `npm test` → **5 passed / 44 tests passed / 0 fail (907 ms)**; `npx tsc --noEmit` → OK. Sin llamadas LLM ni costo. Detalle en `CAPABILITY_MATRIX.md` §5; decisión en `DECISIONS.md` ADR-012.
+Evidencia determinista: `npm test` → **6 passed / 47 tests passed / 0 fail (3.0 s; 1 archivo live omitido sin `PHASE2_LIVE`)**, `npx tsc --noEmit` OK. Sin costo.
+
+Evidencia live (`$env:PHASE2_LIVE='1'; npm run test:live`, `openrouter/openai/gpt-6-luna`): **3/3 pasadas limpias** (~80–84 s wall por pasada; 11 turnos / 22 llamadas por pasada):
+- Structured Output strict válido 33/33; multi-intención, corrección/cambio de servicio, `referenciaContextual` y crisis correctos.
+- `updateWorkingMemory` (tool nativa) en 10/10 turnos con cambios; GC26 `senior/90`→`junior/80`; GC45 `evaluacion_psicologica/480/6`→`consulta_regular/80/1` conservando edad 9 y destinatario; GC46 conservó S/80; GC42 no creó estado comercial.
+- 0 fugas de categorías internas en 33 respuestas (incluido turno GC46 donde el cliente nombra las etiquetas); checks de precio/duración/emergencia pasaron.
+- Ruido no bloqueante: un `consultar_disponibilidad` espurio en GC46 turno 3 y una minúscula tras punto en GC46 turno 1.
+
+Consumo/costos (tarifas verificadas 2026-12-16: 0.10 entrada / 0.50 salida / 0.01 caché lectura USD por millón): 3 pasadas limpias = 66 llamadas, 152,771 entrada (129,998 caché), 12,525 salida, 165,296 tokens; **≈ USD 0.0098 con caché** (USD 0.0215 conservador). Ensayo inicial del harness (checks OK; fallo solo en assertion final del test): 22 llamadas, 53,372 tokens, ≈ USD 0.0049 con caché. **Total Fase 2 live (4 corridas, 88 llamadas, 218,668 tokens): ≈ USD 0.0147 con caché / USD 0.0287 conservador.** Suma de latencias de 22 llamadas por pasada: 77.7–81.7 s (~3.5–3.7 s/llamada). Detalle en `CAPABILITY_MATRIX.md` §5.1; decisiones en `DECISIONS.md` ADR-012 y ADR-013.
 
 ## 7. Bloqueos y decisiones pendientes
 
 1. **CPU / plan (resuelto):** el usuario confirmó **Workers Free** (10 ms CPU/request). El smoke midió 9/31 requests por encima del límite (máx. 565 ms), así que el Worker remoto queda como **evidencia**, no como entorno de pruebas ni de producción. Decisión en ADR-011: desarrollo y pruebas en local (`cf dev` + D1 local); producción requerirá Workers Paid (USD 5/mes + USD 0.02/M CPU-ms) u otro runtime, con autorización expresa.
-2. **Working Memory scope `resource` en D1:** no probado; se usó scope `thread` con persistencia verificada. Mantener `thread` + namespacing de tenant hasta evidencia.
+2. **Working Memory scope `thread` vs `resource`:** evaluados localmente con LibSQL/Zod (ADR-013): ambos persisten y aíslan (2/2 tests); se usa `thread` para estado conversacional de Fase 2. `resource` en D1 sigue no probado; no requerido para el flujo actual.
 3. **Observabilidad:** D1 no soporta trazas; smoke usa `logger: false` y métricas devueltas por `generate`. CPU/errores se consultaron externamente con GraphQL. Si se requieren trazas/costos persistidos, evaluar composite storage/exporter externo.
 4. **`@mastra/deployer-cloudflare@1.3.3`:** existe en npm (peer wrangler ^4, core >=1.86) pero no se instaló/evaluó; `cf deploy` + Worker propio funcionó. Revisar solo si se necesita automatizar el despliegue.
 5. **Recursos de prueba:** eliminados (2026-12-16). No hay recursos remotos de este PoC; los preexistentes quedaron intactos.
-6. **Presupuesto:** gasto real ≈ USD 0.0020. Mantener topes Fase 1 USD 0.50 y global USD 8 (USD 10 solo con autorización expresa); recalcular tarifas antes de lotes. Los tests deterministas de Fase 2 no tienen costo.
-7. **Fase 2 pendiente de integración LLM:** el contrato/WM/fixture deterministas están probados, pero aún no se validó con el agente Mastra local ni con ejecuciones multi-turno reales; definir estimación de lote y tope antes de llamar al modelo.
+6. **Presupuesto:** gasto real acumulado ≈ USD 0.0167 con caché (Fase 1 ≈ USD 0.0020 + Fase 2 live ≈ USD 0.0147) o ≈ USD 0.0307 conservador sin descuento de caché. Mantener topes Fase 1/2 y global USD 8 (USD 10 solo con autorización expresa); recalcular tarifas antes de lotes. Los tests deterministas no tienen costo.
+7. **Gemini descartado (usuario, 2026-12-16):** no se usará Gemini en el laboratorio; solo `openrouter/openai/gpt-6-luna` (principal) y `openrouter/anthropic/claude-haiku-5.5` (juez, aún no usado). ADR-007 actualizado.
+8. **Fase 2 pendiente:** la integración local con LLM cubrió 5 escenarios Golden adaptados (extractos, 11 turnos); faltan escenarios restantes (GC01, GC04, GC11, etc.), persistencia de WM tras reinicio de proceso y flujos de derivación/pago (Fase 3). El juez LLM no se ha usado todavía.
 
 ## 8. Próximos pasos
 
-1. Continuar Fase 2 en local: crear agente/configuración local de Fase 2 (sin tocar el baseline) que use el contrato semántico ampliado y WM Zod; probar persistencia real (LibSQL local o `cf dev` + D1 local) y scope `thread` vs `resource`.
-2. Ejecutar escenarios Golden seleccionados (GC01, GC04, GC07, GC26, GC42, GC45, GC46) con estimación y registro de tokens/costos/latencia por lote, topes Fase 2 y global; revisar consistencia de multi-intención, correcciones y `updateWorkingMemory` en 3 repeticiones.
-3. Aplicar el guard de visibilidad y los checks deterministas como bloqueantes antes de cualquier juez LLM; solo investigar Memory Extractors/Observational Memory si aparece una brecha evidenciada.
+1. Ampliar Fase 2 en local con los escenarios Golden prioritarios restantes (GC01, GC04, GC11, …) usando el mismo harness live (estimación y registro de costos por lote; tope global USD 8) y verificar persistencia de WM tras reinicio de proceso.
+2. Mantener el guard de visibilidad y los checks deterministas como bloqueantes; corregir/pulir el ruido semántico y de redacción observado si se repite.
+3. Preparar Fase 3 (tools/workflows deterministas de control comercial: derivación, crisis con alerta, pagos simulados, idempotencia) solo cuando se autorice/continúe el plan; no construir CRM completo.
 4. Al cerrar cada sesión actualizar `HANDOFF.md`, `CAPABILITY_MATRIX.md`, `DISCOVERY_PLAN.md` y `DECISIONS.md`; commits/push directos a `main`.

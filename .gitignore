@@ -6,6 +6,7 @@ src/mastra/public/
 .env.development
 .env
 .env.local
+.phase2/
 *.db
 *.db-*
 .netlify
