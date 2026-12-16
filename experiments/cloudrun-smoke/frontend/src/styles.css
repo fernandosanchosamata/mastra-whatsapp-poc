@@ -1,0 +1,148 @@
+:root {
+  font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+  color: #1f2937;
+  background: #f8fafc;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+button {
+  cursor: pointer;
+  background: #2563eb;
+  color: white;
+  border: 0;
+  border-radius: 6px;
+  padding: 0.5rem 0.8rem;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+input {
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 0.55rem 0.7rem;
+  font: inherit;
+}
+.login {
+  max-width: 360px;
+  margin: 12vh auto;
+  padding: 2rem;
+  background: white;
+  border-radius: 12px;
+  box-shadow: 0 8px 30px rgb(15 23 42 / 8%);
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+.login form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+.layout {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  height: 100vh;
+}
+aside {
+  border-right: 1px solid #e2e8f0;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  overflow-y: auto;
+}
+aside ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+aside li button {
+  width: 100%;
+  background: #e2e8f0;
+  color: #1f2937;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+aside li button.active {
+  background: #bfdbfe;
+}
+.account {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+}
+.chat {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 1rem;
+  gap: 0.75rem;
+}
+.chat header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.chat header h1 {
+  font-size: 1.1rem;
+  margin: 0;
+}
+.messages {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.5rem 0;
+}
+.bubble {
+  max-width: 75%;
+  padding: 0.6rem 0.8rem;
+  border-radius: 10px;
+  white-space: pre-wrap;
+  line-height: 1.4;
+}
+.bubble.user {
+  align-self: flex-end;
+  background: #2563eb;
+  color: white;
+}
+.bubble.assistant {
+  align-self: flex-start;
+  background: white;
+  border: 1px solid #e2e8f0;
+}
+.composer {
+  display: flex;
+  gap: 0.5rem;
+}
+.composer input {
+  flex: 1;
+}
+.error {
+  color: #b91c1c;
+  margin: 0;
+}
+.meta {
+  font-size: 0.8rem;
+  color: #475569;
+}
+.meta pre {
+  max-height: 220px;
+  overflow: auto;
+  background: #f1f5f9;
+  padding: 0.5rem;
+  border-radius: 6px;
+}
