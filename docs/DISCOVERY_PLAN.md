@@ -129,9 +129,10 @@ Selección inicial de 5–10 escenarios que cubren las capacidades de Fases 2–
 - [x] Working Memory Zod estricta con slots comerciales y rechazo de intenciones persistidas (`src/phase2/schemas/working-memory.ts`).
 - [x] `vitest@5.1.2` + `npm test`: 6 archivos / 47 tests deterministas en verde (catálogo, política, schema semántico, WM, visibilidad, scopes thread/resource con LibSQL y checks Golden GC04/GC07/GC26/GC29/GC30/GC42/GC45/GC46).
 - [x] Agentes locales de Fase 2 (`src/phase2/agents.ts`): Semantic Interpreter strict + agente comercial con Memory/Zod scope `thread` sobre LibSQL local; prueba viva `tests/phase2/live/phase2-live.test.ts` (gated por `PHASE2_LIVE=1`).
-- [x] Ejecución real con `gpt-6-luna`: 5 escenarios adaptados (GC07/GC26/GC45/GC46/GC42), 11 turnos, **3/3 pasadas limpias**, 0 fugas internas, WM sin estados obsoletos y `updateWorkingMemory` en 10/10 turnos con cambios; 88 llamadas totales (incluye ensayo inicial) ≈ **USD 0.0147** con caché / USD 0.0287 conservador; detalle en `CAPABILITY_MATRIX.md` §5.1.
+- [x] Ejecución real con `gpt-6-luna`: **8 escenarios adaptados** (GC01/GC04/GC07/GC11/GC26/GC42/GC45/GC46), 22 turnos por pasada; ronda final **3/3 pasadas limpias** (~191–204 s wall), 0 fugas en 66 respuestas, WM sin estados obsoletos; 132 llamadas finales = 348,474 entrada (230,344 caché) / 34,620 salida ≈ **USD 0.0314** con caché (USD 0.0522 conservador). Acumulado Fase 2 live (~20 corridas) ≈ USD 0.083 con caché / USD 0.142 conservador; detalle en `CAPABILITY_MATRIX.md` §5.1.
+- [x] Hallazgos corregidos en la ampliación: GC04 sin repetir precio al proponer consulta regular; GC11 ofrecía `terapia_primer_paquete` S/600 ante «terapia conductual/TDAH» en vez de orientar a consulta regular S/90; tras ajustar prompts, 3/3 pasadas finales correctas.
 - [x] Scopes `thread` vs `resource` evaluados con Memory nativa + LibSQL: ambos persisten y aíslan; se elige `thread` para estado conversacional de Fase 2 (ADR-013).
-- [ ] Ampliar a los escenarios Golden restantes (GC01, GC04, GC11, etc.), persistencia tras reinicio de proceso y flujos con derivaciones/pagos simulados (Fase 3).
+- [ ] Ampliar a los escenarios Golden restantes (GC02, GC05, GC12/GC13, GC29, GC30, etc.), persistencia tras reinicio de proceso y flujos con derivaciones/pagos simulados (Fase 3).
 - [ ] Solo investigar extractores/Observational Memory si aparece una brecha evidenciada (hasta ahora WM nativa cumple; no se requiere extractor propio).
 
 Tareas:

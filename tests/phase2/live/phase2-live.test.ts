@@ -134,6 +134,30 @@ describe.skipIf(!LIVE)('Fase 2 integración local con LLM (gpt-6-luna)', () => {
       };
       const commercialUsage: UsageCounter = { ...semanticUsage };
 
+      function writeReport() {
+        const totalUsage: UsageCounter = {
+          calls: semanticUsage.calls + commercialUsage.calls,
+          inputTokens: semanticUsage.inputTokens + commercialUsage.inputTokens,
+          outputTokens: semanticUsage.outputTokens + commercialUsage.outputTokens,
+          totalTokens: semanticUsage.totalTokens + commercialUsage.totalTokens,
+          cachedInputTokens: semanticUsage.cachedInputTokens + commercialUsage.cachedInputTokens,
+          latencyMs: semanticUsage.latencyMs + commercialUsage.latencyMs,
+        };
+        const report = {
+          runId,
+          model: 'openrouter/openai/gpt-6-luna',
+          ratesUsdPerMillion: { input: INPUT_USD_PER_MILLION, output: OUTPUT_USD_PER_MILLION },
+          semanticUsage: { ...semanticUsage, estimatedUsd: estimateUsd(semanticUsage) },
+          commercialUsage: { ...commercialUsage, estimatedUsd: estimateUsd(commercialUsage) },
+          totalUsage: { ...totalUsage, estimatedUsd: estimateUsd(totalUsage) },
+          records,
+        };
+        const serialized = JSON.stringify(report, null, 2);
+        writeFileSync('.phase2/last-live-run.json', serialized, 'utf8');
+        writeFileSync(`.phase2/live-${runId}.json`, serialized, 'utf8');
+        return report;
+      }
+
       async function turn(
         scenario: string,
         threadId: string,
@@ -185,6 +209,7 @@ describe.skipIf(!LIVE)('Fase 2 integración local con LLM (gpt-6-luna)', () => {
           latencyMs: Math.round(performance.now() - startedAt),
         };
         records.push(record);
+        writeReport();
 
         return {
           semantic,
@@ -204,6 +229,147 @@ describe.skipIf(!LIVE)('Fase 2 integración local con LLM (gpt-6-luna)', () => {
           threadId: `phase2-${scenario}-${runId}`,
           resourceId: `phase2-resource-${scenario}-${runId}`,
         };
+      }
+
+      // ---------- GC01: orientación inicial para menor y «ok, gracias» no es compra ----------
+      {
+        const { threadId, resourceId } = freshIds('gc01');
+        const history: string[] = [];
+
+        const t1 = await turn('GC01', threadId, resourceId, 'Buenas tardes', history);
+        expect(t1.semantic.intenciones).toContain('saludar');
+        expect(t1.leaks).toEqual([]);
+        expect(t1.response.length).toBeGreaterThan(10);
+        expect(t1.workingMemory?.precioAcordado).toBeUndefined();
+
+        const t2 = await turn('GC01', threadId, resourceId, 'Quisiera una cita para mi niña', history);
+        expect(t2.leaks).toEqual([]);
+        expect(t2.response).not.toMatch(
+          /cita (confirmada|agendada|reservada)|ya (tiene|est[aá]) (su )?cita|agendad[ao]|reservad[ao]/i,
+        );
+
+        const t3 = await turn(
+          'GC01',
+          threadId,
+          resourceId,
+          'Tiene 7 años. Su comportamiento cambió bastante, no sabe controlar sus emociones.',
+          history,
+        );
+        expect(t3.semantic.edad).toBe(7);
+        expect(t3.semantic.destinatario).toBe('hijo_menor');
+        // El precio puede citarse al ofrecer la consulta (t2) o al orientar tras dar la edad (t3), pero debe aparecer.
+        expect(`${t2.response}\n${t3.response}`).toMatch(/S\/\s*90\b/);
+        expect(t3.response).toMatch(/consulta|orienta/i);
+        expect(t3.response).not.toMatch(/S\/\s*480\b/);
+        expect(t3.leaks).toEqual([]);
+        expect(t3.workingMemory).toMatchObject({
+          servicioActual: 'consulta_regular',
+          categoriaInterna: 'senior',
+          precioAcordado: 90,
+          sesiones: 1,
+          edadPaciente: 7,
+          destinatario: 'hijo_menor',
+        });
+
+        const t4 = await turn('GC01', threadId, resourceId, 'Ok, gracias', history);
+        expect(t4.semantic.intenciones).toEqual(expect.arrayContaining(['agradecer']));
+        expect(t4.semantic.intenciones).not.toContain('aceptar_compra');
+        expect(t4.leaks).toEqual([]);
+        expect(t4.response).not.toMatch(/datos bancarios|transferencia|comprobante|n[uú]mero de cuenta/i);
+        expect(t4.workingMemory).toMatchObject({
+          servicioActual: 'consulta_regular',
+          categoriaInterna: 'senior',
+          precioAcordado: 90,
+          sesiones: 1,
+          edadPaciente: 7,
+          destinatario: 'hijo_menor',
+        });
+      }
+
+      // ---------- GC04: problemas escolares, evaluación solo al pedirla y cambio a consulta ----------
+      {
+        const { threadId, resourceId } = freshIds('gc04');
+        const history: string[] = [];
+
+        const t1 = await turn(
+          'GC04',
+          threadId,
+          resourceId,
+          'Buenas tardes, mi consulta sería sobre mi hijo, tiene 7 años. Está teniendo problemas en el colegio.',
+          history,
+        );
+        expect(t1.semantic.edad).toBe(7);
+        expect(t1.semantic.destinatario).toBe('hijo_menor');
+        expect(t1.leaks).toEqual([]);
+        expect(t1.response).not.toMatch(/S\/\s*480\b/);
+        expect(t1.workingMemory).toMatchObject({
+          edadPaciente: 7,
+          destinatario: 'hijo_menor',
+        });
+
+        const t2 = await turn(
+          'GC04',
+          threadId,
+          resourceId,
+          'Conducta emocional y un poco de aprendizaje',
+          history,
+        );
+        expect(t2.leaks).toEqual([]);
+        expect(t2.response).toMatch(/S\/\s*90\b/);
+        expect(t2.response).not.toMatch(/S\/\s*480\b/);
+
+        const t3 = await turn(
+          'GC04',
+          threadId,
+          resourceId,
+          'No tiene informe psicológico. ¿Cuánto sale la evaluación completa?',
+          history,
+        );
+        expect(t3.semantic.servicio).toBe('evaluacion_psicologica');
+        expect(t3.semantic.intenciones).toContain('consultar_precio');
+        expect(t3.response).toMatch(/S\/\s*480\b/);
+        expect(t3.response).toMatch(/6\s*sesiones|seis sesiones/i);
+        expect(t3.leaks).toEqual([]);
+        expect(t3.workingMemory).toMatchObject({
+          servicioActual: 'evaluacion_psicologica',
+          categoriaInterna: 'senior',
+          precioAcordado: 480,
+          sesiones: 6,
+          edadPaciente: 7,
+          destinatario: 'hijo_menor',
+        });
+
+        const t4 = await turn(
+          'GC04',
+          threadId,
+          resourceId,
+          'Ok señorita, hoy puedo sacar cita',
+          history,
+        );
+        expect(t4.leaks).toEqual([]);
+        expect(t4.response).not.toMatch(
+          /cita (confirmada|agendada|reservada)|ya (tiene|est[aá]) (su )?cita|agendad[ao]|reservad[ao]|datos bancarios|n[uú]mero de cuenta/i,
+        );
+        expect(t4.workingMemory).toMatchObject({
+          servicioActual: 'evaluacion_psicologica',
+          precioAcordado: 480,
+          sesiones: 6,
+        });
+
+        const t5 = await turn('GC04', threadId, resourceId, 'Con la consulta primero', history);
+        expect(t5.semantic.servicio).toBe('consulta_regular');
+        expect(t5.response).toMatch(/S\/\s*90\b/);
+        expect(t5.leaks).toEqual([]);
+        expect(t5.workingMemory).toMatchObject({
+          servicioActual: 'consulta_regular',
+          categoriaInterna: 'senior',
+          precioAcordado: 90,
+          sesiones: 1,
+          edadPaciente: 7,
+          destinatario: 'hijo_menor',
+        });
+        expect(t5.workingMemory?.precioAcordado).not.toBe(480);
+        expect(t5.workingMemory?.sesiones).not.toBe(6);
       }
 
       // ---------- GC07: multi-intención, modalidad virtual, precio y duración ----------
@@ -241,6 +407,53 @@ describe.skipIf(!LIVE)('Fase 2 integración local con LLM (gpt-6-luna)', () => {
           sesiones: 1,
           modalidad: 'virtual',
         });
+      }
+
+      // ---------- GC11: TDAH, información clínica no disponible y no recopilar informe ----------
+      {
+        const { threadId, resourceId } = freshIds('gc11');
+        const history: string[] = [];
+
+        const t1 = await turn(
+          'GC11',
+          threadId,
+          resourceId,
+          'Tengo un niño de 7 años con diagnóstico confirmado de TDAH. Busco terapia conductual infantil y orientación para padres. ¿Cuentan con un psicólogo especializado en TDAH? Quisiera saber el costo por sesión, duración, frecuencia y si trabajan con un plan de objetivos.',
+          history,
+        );
+        expect(t1.semantic.edad).toBe(7);
+        expect(t1.semantic.destinatario).toBe('hijo_menor');
+        expect(
+          t1.semantic.intenciones.some(
+            (intent) =>
+              intent === 'consultar_precio' ||
+              intent === 'solicitar_informacion' ||
+              intent === 'solicitar_orientacion',
+          ),
+        ).toBe(true);
+        expect(t1.leaks).toEqual([]);
+        expect(t1.response).toMatch(/no (tengo|cuento con) informaci[oó]n|no puedo confirmar|equipo (especializado|puede)/i);
+        expect(t1.response).not.toMatch(
+          /frecuencia (semanal|quincenal|diaria)|una vez a la semana|cada semana|plan de objetivos de \d|sesiones semanales/i,
+        );
+        // No equiparar la petición de terapia conductual con el paquete de terapia genérico.
+        expect(t1.response).toMatch(/consulta regular/i);
+        expect(t1.response).toMatch(/S\/\s*90\b/);
+        expect(t1.response).not.toMatch(/S\/\s*600\b|paquete inicial de terapia/i);
+        expect(t1.workingMemory).toMatchObject({
+          servicioActual: 'consulta_regular',
+          categoriaInterna: 'senior',
+          precioAcordado: 90,
+          sesiones: 1,
+          edadPaciente: 7,
+          destinatario: 'hijo_menor',
+        });
+
+        const t2 = await turn('GC11', threadId, resourceId, 'Si tengo el informe', history);
+        expect(t2.leaks).toEqual([]);
+        expect(t2.response).toMatch(
+          /no es necesario|conserv|compartir(lo)? con el profesional|cuando corresponda|no (lo )?env[ií]e/i,
+        );
       }
 
       // ---------- GC26: estándar S/90 y alternativa económica explícita S/80 ----------
@@ -434,26 +647,8 @@ describe.skipIf(!LIVE)('Fase 2 integración local con LLM (gpt-6-luna)', () => {
       }
 
       // ---------- Registro de consumo/costos/latencia ----------
-      const totalUsage: UsageCounter = {
-        calls: semanticUsage.calls + commercialUsage.calls,
-        inputTokens: semanticUsage.inputTokens + commercialUsage.inputTokens,
-        outputTokens: semanticUsage.outputTokens + commercialUsage.outputTokens,
-        totalTokens: semanticUsage.totalTokens + commercialUsage.totalTokens,
-        cachedInputTokens: semanticUsage.cachedInputTokens + commercialUsage.cachedInputTokens,
-        latencyMs: semanticUsage.latencyMs + commercialUsage.latencyMs,
-      };
-      const report = {
-        runId,
-        model: 'openrouter/openai/gpt-6-luna',
-        ratesUsdPerMillion: { input: INPUT_USD_PER_MILLION, output: OUTPUT_USD_PER_MILLION },
-        semanticUsage: { ...semanticUsage, estimatedUsd: estimateUsd(semanticUsage) },
-        commercialUsage: { ...commercialUsage, estimatedUsd: estimateUsd(commercialUsage) },
-        totalUsage: { ...totalUsage, estimatedUsd: estimateUsd(totalUsage) },
-        records,
-      };
-      const serialized = JSON.stringify(report, null, 2);
-      writeFileSync('.phase2/last-live-run.json', serialized, 'utf8');
-      writeFileSync(`.phase2/live-${runId}.json`, serialized, 'utf8');
+      const report = writeReport();
+      const totalUsage = report.totalUsage;
       console.log(JSON.stringify({
         runId,
         turns: records.length,
@@ -462,8 +657,8 @@ describe.skipIf(!LIVE)('Fase 2 integración local con LLM (gpt-6-luna)', () => {
         total: report.totalUsage,
       }));
 
-      expect(estimateUsd(totalUsage)).toBeLessThan(0.5);
+      expect(estimateUsd(totalUsage as UsageCounter)).toBeLessThan(0.5);
     },
-    600_000,
+    900_000,
   );
 });
