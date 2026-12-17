@@ -1,6 +1,6 @@
 # Discovery Plan — Mastra para gradIA chat
 
-**Versión:** 1.0 · **Fecha:** 2026-12-15 · **Estado actualizado:** Fases 0–4 completadas y Fase 5 completada en local (2026-12-16); pendiente revisión humana de conclusiones/acciones antes de producción.
+**Versión:** 1.0 · **Fecha:** 2026-12-15 · **Estado actualizado 2026-12-17:** Fases 0–5 completadas en local y Smoke de infraestructura completado; **investigación cerrada**. Siguiente paso fuera de este repositorio: definir el alcance funcional del MVP de gradIA chat. Ver `docs/FINAL_REPORT.md` y `docs/REUSABILITY_MATRIX.md`.
 
 ## 1. Propósito y alcance
 
@@ -26,7 +26,8 @@ Fuera de alcance: producto definitivo, CRM completo, investigación no relaciona
 | 2 — Conversation Management | ✅ Completada (2026-12-16, local) | Fixture/contrato/WM + agentes locales; 18 escenarios Golden adaptados 3/3 con gpt-6-luna; 0 fugas; WM persistente tras reinicio |
 | 3 — Orquestación y control comercial | ✅ Completada (2026-12-16, local) | Control plane determinista + Tools/Workflows Mastra; GC12/GC38/GC42-GC43/GC44 3/3; idempotencia y recuperación |
 | 4 — Configuración dinámica y conocimiento | ✅ Completada (2026-12-16, local) | Dos tenants sintéticos, RequestContext, catálogo/políticas por tenant, aislamiento WM/control/Knowledge; vivo 3/3 |
-| 5 — Evaluación integral y conclusiones | ✅ Completada (2026-12-16, local; alcance reducido acordado) | 4 escenarios integrados × 3 pasadas + juez selectivo; 147 checks deterministas OK; juez ≥0.80 promedio; costos/latencia y arquitectura recomendada (ADR-016) |
+| 5 - Evaluación integral y conclusiones | ✅ Completada (2026-12-16, local; alcance reducido acordado) | 4 escenarios integrados × 3 pasadas + juez selectivo; 147 checks deterministas OK; juez ≥0.80 promedio; costos/latencia y arquitectura recomendada (ADR-016) |
+| Smoke de infraestructura | ✅ Completado (2026-12-16/17) | Cloud Run `gradia-smoke` + Supabase `senses-smoke` (Postgres 17/Session Pooler TLS/Auth/Storage/pgvector) + Cloudflare Pages `gradia-smoke-web`; 49/49 checks integrales; persistencia 6/6 tras redeploy; concurrencia y 2 instancias; resultados en `INFRASTRUCTURE_SMOKE_RESULTS.md` |
 
 ## 4. Fase 0 — Preparación (completada)
 
@@ -215,11 +216,19 @@ Criterios de aceptación:
 - Costo total dentro de USD 8 (o ≤ USD 10 con autorización expresa) con registro de tokens/llamadas/reintentos/latencia.
 - Recomendación arquitectónica sustentada en evidencia y limitaciones de Cloudflare Workers.
 
+### Cierre de la investigación (2026-12-17)
+
+- **Estado:** laboratorio técnico congelado como referencia; no iniciar el CRM ni crear `gradia-chat` en esta etapa.
+- **Documentos de cierre:** `docs/FINAL_REPORT.md` (informe consolidado), `docs/REUSABILITY_MATRIX.md` (componentes reutilizables/adaptables/experimentales), `docs/INFRASTRUCTURE_SMOKE_RESULTS.md` (resultados, métricas, inventario y conservación). Decisión de cierre en `DECISIONS.md` ADR-018; etiqueta `v1.0.0-poc`.
+- **Pendiente fuera de este repo:** definir alcance funcional del MVP de gradIA chat y resolver brechas de `FINAL_REPORT.md` §10.
+
 ## 8. Estrategia de pruebas y evaluación (resumen)
 
 Detalle completo en `docs/EVAL_SPECIFICATION.md`. En resumen: Vitest para unitarias/integración deterministas sin LLM; `@mastra/core/evals` (`runEvals`) + `@mastra/evals` checks/datasets/experiments/scorers para integración y juez selectivo; aislamiento por thread/resource y tools simuladas; fallos bloqueantes separados de calidad; 3 repeticiones de casos críticos.
 
 ## 9. Estimación de costos
+
+> **Actualización de cierre (2026-12-17):** esta sección conserva las estimaciones iniciales de Fase 0 como referencia histórica. El gasto real acumulado del laboratorio es ≈ **USD 0.822 con caché / ≈ USD 1.776 conservador** (detalle en `docs/FINAL_REPORT.md` §8 y `docs/CAPABILITY_MATRIX.md` §5–§8); el smoke de infraestructura no activó servicios pagos adicionales (Cloud Run con límite USD 5/mes, Supabase/Pages Free); su gasto LLM medido es ≈ USD 0.0047 mínimo (comercial, sin semántico).
 
 Tarifas OpenRouter verificadas el 2026-12-15 (catálogo público):
 - `openai/gpt-6-luna`: USD 0.10 / 1M tokens entrada, USD 0.50 / 1M salida, caché lectura USD 0.01 / 1M.

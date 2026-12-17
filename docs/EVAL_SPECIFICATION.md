@@ -22,7 +22,7 @@
 | Evals de calidad | Juez `openrouter/anthropic/claude-haiku-5.5` (multi-turn/custom scorer) | Empatía, naturalidad, claridad, cumplimiento conversacional, equivalentes reveladores | Sí, solo subconjunto |
 | Experimentos | Datasets/Experiments de Mastra (storage local LibSQL, no D1) | Versionar escenarios y comparar modelos/prompts | Según target |
 
-Paquetes a instalar en Fase 2 (no instalados aún): `@mastra/evals`, `vitest` (y dependencias de test según docs instaladas). `runEvals` ya está en `@mastra/core/evals`. Verificar APIs en docs embebidas antes de codificar.
+**Estado al cierre (2026-12-17):** `vitest@5.1.2` quedó instalado y se ejecutaron **98 tests deterministas** (`tests/phase2/`–`tests/phase4/`; 4 archivos live omitidos sin flags). No fue necesario instalar `@mastra/evals`: las Evals de contrato semántico se implementaron con Vitest + assertions deterministas sobre llamadas reales (`tests/phase*/live/`) y el juez selectivo con un `Agent` + Structured Output strict (`src/phase5/judge.ts`, modelo `openrouter/anthropic/claude-haiku-5.5`). `runEvals` sigue disponible en `@mastra/core/evals` para una integración formal en CI del producto; verificar APIs en docs embebidas antes de usarlo. El harness de smoke añadió `experiments/cloudrun-smoke/backend/scripts/smoke-suite.ts` (49 checks) y `smoke-persistence.ts` (6 checks).
 
 ## 3. Corpus inicial y assertions por escenario
 
@@ -124,8 +124,16 @@ Estimación inicial (ver detalle en `DISCOVERY_PLAN.md` §9):
 - 8 escenarios / 32 turnos / 4 llamadas por turno / 3,000 in + 500 out tokens ≈ **USD 0.0704** por pasada.
 - Juez selectivo (~12 turnos) ≈ **USD 0.0027**.
 - 3 repeticiones ≈ **USD 0.219**; con smoke y experimentación ≈ **USD 0.40** base; con contingencia 5× ≈ **USD 2.00**; reserva recomendada **USD 5.00**.
-- Gasto real acumulado: **USD 0** a la fecha de Fase 0.
+- Gasto real acumulado (cierre 2026-12-17): **≈ USD 0.822 con caché / ≈ USD 1.776 conservador** en el laboratorio (Fases 1–5; detalle `FINAL_REPORT.md` §8) + ≈ USD 0.0047 mínimo medido del smoke (comercial; semántico aparte). Muy por debajo del tope USD 8.
 
 ## 8. Evidencia a conservar
 
 Por ejecución: comando, commit/estado del árbol, versión de modelos, fecha, `threadId`/`resourceId`, outputs, objetos estructurados, snapshots WM/estado comercial, tool calls, trazas disponibles, scores deterministas y de juez, tokens/costo/latencia. Resumir resultados en `docs/HANDOFF.md` y hallazgos en `docs/CAPABILITY_MATRIX.md`.
+
+## 9. Estado al cierre del laboratorio (2026-12-17)
+
+- **Cobertura real del laboratorio:** 98 tests deterministas (`tests/phase2/`–`tests/phase4/`); pruebas vivas 3/3 en Fases 2 (18 escenarios Golden adaptados, 51 turnos), 3 (4 escenarios, 9 turnos), 4 (2 tenants, 6 turnos) y Fase 5 con alcance reducido acordado (GC07/GC12/GC42/GC45 × 3 pasadas; 147 checks deterministas + juez selectivo en 12 llamadas, 6 alertas de calidad no bloqueantes).
+- **Cobertura Golden:** 20 de 46 escenarios distintos tuvieron prueba viva; 26 sin prueba viva (fuera de alcance de cierre).
+- **Juez:** implementado con `src/phase5/judge.ts` y usado solo en Fase 5 (promedios ≥0.82 por criterio); no se usó en el smoke de infraestructura. Los checks bloqueantes siguen siendo deterministas y separados de los scores de calidad.
+- **Smoke de infraestructura:** `smoke-suite.ts` (49/49 checks contra Cloud Run/Supabase remotos) y `smoke-persistence.ts` (6/6 tras nueva revisión); `docs/INFRASTRUCTURE_SMOKE_RESULTS.md`.
+- **Pendiente para producto:** formalizar `runEvals`/datasets/CI, E2E de navegador, carga y Evals Golden restantes; ver `docs/FINAL_REPORT.md` §10 y `docs/REUSABILITY_MATRIX.md`.

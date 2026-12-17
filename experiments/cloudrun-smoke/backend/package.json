@@ -14,7 +14,10 @@
     "check:db": "tsx scripts/check-db.ts",
     "check:remote": "tsx scripts/check-remote.ts",
     "check:connections": "tsx scripts/check-connections.ts",
-    "seed": "tsx scripts/seed.ts"
+    "seed": "tsx scripts/seed.ts",
+    "smoke-suite": "tsx scripts/smoke-suite.ts",
+    "smoke-persistence": "tsx scripts/smoke-persistence.ts",
+    "smoke-local": "tsx scripts/smoke-local.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.13",

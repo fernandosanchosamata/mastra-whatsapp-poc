@@ -8,7 +8,7 @@ No es todavía el producto definitivo. Solo se implementa lo necesario para repr
 
 ## Estado actual
 
-- **Fase 0 completada** (2026-12-15), **Fase 1 completada local+remoto**, y **Fases 2, 3 y 4 COMPLETADAS** en local (2026-12-16). **Fase 5 COMPLETADA en local** (alcance reducido acordado con el usuario: 4 escenarios integrados × 3 pasadas + juez selectivo). Pendiente: revisión humana de conclusiones y, si se avanza, cerrar brechas recomendadas antes de producción.
+- **INVESTIGACIÓN CERRADA (2026-12-17):** Fases 0–5 completadas en local y **Smoke de infraestructura completado** (Cloud Run + Supabase + Cloudflare Pages). El repositorio queda como **laboratorio técnico congelado**; no iniciar el desarrollo del CRM ni crear `gradia-chat` en esta etapa. Próximo paso fuera de este repo: definir el alcance funcional del MVP de gradIA chat. Cierre consolidado en `docs/FINAL_REPORT.md`; reutilización en `docs/REUSABILITY_MATRIX.md`; etiqueta propuesta/creada `v1.0.0-poc`.
 - **Fase 1:** Worker aislado en `workers/cloudflare-smoke/` con Hono + `@mastra/hono` + `cf` + D1; smoke local+remoto verificado (auth 401/200, OpenRouter, historial, Structured Output Zod, WM Zod scope `thread` con persistencia, tool calling), startup remoto 194–262 ms, 0 errores. Evidencia en `docs/CAPABILITY_MATRIX.md` §4. **Recursos remotos eliminados (2026-12-16)** con confirmación: `cloudflare-smoke` y `cloudflare-smoke-db`; solo quedan los recursos preexistentes intactos.
 - **Plan Free confirmado (2026-12-16):** el remoto no es viable para carga sostenida (9/31 requests > 10 ms de CPU; máx. 565 ms). Desarrollo y pruebas en local (`cf dev` + D1 local / Node). Producción requerirá Workers Paid (autorización expresa) u otro runtime.
 - **Fase 2 (completada en local; evidencia en `docs/HANDOFF.md` §6 y `docs/CAPABILITY_MATRIX.md` §5):** `src/phase2/` con fixture de catálogo/políticas (incluye dirección pública de GOLDEN §1.1 y duración sintética de lenguaje 45 min), guard de visibilidad, contrato semántico ampliado, WM Zod estricta y agentes locales (`agents.ts`: intérprete strict + agente comercial con Memory/LibSQL scope `thread`). Tests deterministas `vitest@5.1.2` en `tests/phase2/` (7 archivos / 53 tests en verde, sin costo; incluye persistencia de WM tras reinicio de proceso con LibSQL + proceso Node hijo). Prueba viva `tests/phase2/live/phase2-live.test.ts` (gated `PHASE2_LIVE=1`, `npm run test:live`, filtro opcional `PHASE2_LIVE_ONLY`): 18 escenarios Golden adaptados (GC01/GC02/GC04/GC05/GC06/GC07/GC11/GC12/GC13/GC26/GC27/GC28/GC29/GC30/GC42/GC43/GC45/GC46), 51 turnos, 3/3 pasadas finales limpias, 0 fugas internas; gasto Fase 2 live acumulado ~ USD 0.7033 con caché (~ USD 1.4009 conservador). Detalle en `docs/HANDOFF.md` §6 y `docs/CAPABILITY_MATRIX.md` §5.
@@ -46,7 +46,7 @@ No es todavía el producto definitivo. Solo se implementa lo necesario para repr
 | `src/mastra/agents/semantic-agent.ts` | Semantic Interpreter con Structured Output Zod (`semanticSchema`, enum de intenciones) y `errorStrategy: 'strict'` | Baseline del contrato semántico; ampliar intenciones en fases posteriores. |
 | `src/mastra/tools/schedule-tools.ts` | Tools de ejemplo del template | Baseline ajeno al negocio; no borrar. |
 
-Existen `src/phase2/` (núcleo determinista de Fase 2) y `tests/phase2/` (Vitest). No existen aún `evals/`, tools comerciales en Mastra, workflows ni processors de Fase 3.
+Estado final del laboratorio: `src/phase2/`–`src/phase5/` (núcleo determinista, control plane/tools/workflows, tenants/RequestContext/Knowledge, juez selectivo), `tests/phase2/`–`tests/phase5/` (98 tests deterministas + pruebas vivas gated), `experiments/cloudrun-smoke/` (backend Hono+Mastra con PostgresStore/PgVector, frontend React+Vite, migraciones Supabase, Dockerfile y scripts de smoke). `src/mastra/` permanece como baseline sin refactorizar. No se instaló `@mastra/evals`; `runEvals` está disponible en `@mastra/core/evals` para una fase posterior.
 
 ## Mapa documental y cuándo consultar/actualizar cada archivo
 
@@ -58,6 +58,10 @@ Existen `src/phase2/` (núcleo determinista de Fase 2) y `tests/phase2/` (Vitest
 | `docs/EVAL_SPECIFICATION.md` | Metodología de evaluación, assertions deterministas, uso de juez LLM, aislamiento y control de costos | Antes de escribir tests o evals | Si cambia la metodología o se agregan escenarios/criterios |
 | `docs/DECISIONS.md` | Decisiones arquitectónicas (ADR) y justificaciones | Antes de tomar decisiones de arquitectura | Al tomar/revertir una decisión relevante |
 | `docs/HANDOFF.md` | Estado actual, archivos modificados, comandos, resultados, bloqueos y próximos pasos | Al retomar el trabajo | Al finalizar cada sesión de trabajo |
+| `docs/FINAL_REPORT.md` | Informe técnico consolidado de cierre (12 secciones): alcance, arquitectura, capacidades, resultados, costos, riesgos, brechas y recomendaciones | Al retomar el proyecto o iniciar el MVP de gradIA chat | Al cerrar la investigación o cambiar conclusiones de alto nivel |
+| `docs/REUSABILITY_MATRIX.md` | Inventario de componentes con ruta, dependencias, pruebas, evidencia, acoplamientos, cambios necesarios y clasificación | Antes de migrar/reutilizar un componente en `gradia-chat` | Al cambiar la clasificación o el estado de un componente |
+| `docs/INFRASTRUCTURE_SMOKE_PLAN.md` / `docs/INFRASTRUCTURE_SMOKE_RESULTS.md` | Plan y resultados del smoke Cloud Run + Supabase + Cloudflare Pages; recursos remotos e inventario | Antes de operar/mantener/eliminar recursos del smoke | Al modificar recursos, costos o repetir el smoke |
+| `tests/phase2/`–`tests/phase5/` y `experiments/cloudrun-smoke/` | Referencia funcional y de regresión; `GOLDEN_CONVERSATIONS.md` no se modifica | Al planificar el MVP o migrar componentes | Solo con autorización y manteniendo regresiones |
 
 ## Flujo de trabajo para agentes de programación
 
@@ -77,8 +81,15 @@ $env:PHASE2_LIVE='1'; npm run test:live   # integración Fase 2 con LLM real (Op
 $env:PHASE3_LIVE='1'; npm run test:phase3:live   # integración Fase 3 con LLM real + tools simuladas (cuesta tokens)
 $env:PHASE4_LIVE='1'; npm run test:phase4:live   # integración Fase 4 multitenant con LLM + Knowledge (cuesta tokens)
 $env:PHASE5_LIVE='1'; npm run test:phase5:live   # evaluación integral Fase 5 (4 escenarios x 3 + juez selectivo; cuesta tokens)
-npm run dev          # Mastra Studio local (http://localhost:4111)
+npm run dev          # Mastra Studio local del baseline (http://localhost:4111)
 npm run build        # build de Mastra
+# Smoke de infraestructura (experimento independiente):
+cd experiments/cloudrun-smoke/backend
+npm run typecheck && npm test      # 7 tests deterministas locales
+npm run check:remote               # solo lectura contra Supabase (requiere .env)
+npm run seed                       # seed sintético (autorización previa en remoto)
+npm run smoke-suite                # suite integral contra backend desplegado (SMOKE_API_URL)
+npm run smoke-persistence          # persistencia tras redeploy (SMOKE_RUN_PREFIX)
 # Worker aislado Fase 1:
 cd workers/cloudflare-smoke
 npm run typecheck    # cf workers types && tsc
@@ -95,4 +106,4 @@ Verificados en el registry de la skill (2026-12-15) como `openrouter/openai/gpt-
 
 ## Próximo paso
 
-Fases 0–5 completadas en local (98 tests deterministas; vivas 3/3 en Fases 2–4; Fase 5 con 147/147 checks deterministas y juez selectivo promediando ≥0.82; acumulado ≈ USD 0.822 con caché / ≈ USD 1.776 conservador). Próximo paso: revisión humana de conclusiones (`docs/HANDOFF.md` §6.3, `docs/CAPABILITY_MATRIX.md` §8, `docs/DECISIONS.md` ADR-016); si se avanza a producción, cerrar brechas (adapter durable real CRM/D1, Knowledge semántico vs keyword-only y Workers/D1, tenant desde auth del servidor, pulir texto en crisis). Mantener estimación/registro de costos por lote y tope global USD 8. No usar Cloudflare remoto para carga sostenida; los recursos de prueba ya fueron eliminados. No usar Gemini. Ver `docs/HANDOFF.md` §6-8, `docs/DISCOVERY_PLAN.md` §7 y `docs/DECISIONS.md` ADR-007/ADR-011/ADR-012/ADR-013/ADR-014/ADR-015/ADR-016.
+**Investigación cerrada (2026-12-17).** No comenzar el desarrollo del CRM ni crear `gradia-chat` todavía. Revisar `docs/FINAL_REPORT.md` y `docs/REUSABILITY_MATRIX.md`; el siguiente paso es definir el alcance funcional del MVP de gradIA chat y, luego, migrar los componentes clasificados como reutilizables/adaptables resolviendo las brechas de `FINAL_REPORT.md` §10 (seguridad multitenant/RLS, integraciones reales CRM/email/pagos, observabilidad, carga/escalado, generalización Senses, E2E de navegador). Los recursos del smoke siguen activos (Cloud Run `gradia-smoke`, Supabase `senses-smoke`, Pages `gradia-smoke-web`) con límites de costo; no eliminarlos sin autorización. No usar Gemini. Ver `docs/HANDOFF.md` §6–9, `docs/DISCOVERY_PLAN.md` §7 y `docs/DECISIONS.md` ADR-007/011/012/013/014/015/016/017/018.

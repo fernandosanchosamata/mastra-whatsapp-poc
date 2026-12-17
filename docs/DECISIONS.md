@@ -160,3 +160,14 @@ Registro de decisiones del laboratorio. Cada nueva decisión debe incluir contex
   4. **Cloudflare Pages:** proyecto independiente `gradia-smoke-web` creado con `cf pages create`; el deploy se hizo con `npx wrangler@4 pages deploy` usando el OAuth de `cf` porque `cf pages deploy` indica que Pages legacy ya no está soportado en esa CLI (recomienda `cf deploy`/Workers Static Assets para el futuro). CORS restringido al dominio Pages.
   5. **Resultado:** 49/49 checks integrales contra remoto y 6/6 checks de persistencia tras nueva revisión; concurrencia y hasta 2 instancias; latencias/costos/recursos registrados en `docs/INFRASTRUCTURE_SMOKE_RESULTS.md`. La infraestructura es viable para el smoke; antes de producción quedan decisiones de escalado/costos, prueba de navegador/carga, y eventual migración de Pages legacy a la vía vigente.
 - **Consecuencias:** Se crearon únicamente recursos del smoke en `gradia-smoke`/`senses-smoke`/`gradia-smoke-web`; no se tocaron recursos de clientes ni se activaron servicios pagos adicionales. Cualquier nuevo recurso o ajuste de billing requiere autorización.
+
+## ADR-018 — Cierre de la investigación y congelamiento del laboratorio (`v1.0.0-poc`)
+
+- **Fecha:** 2026-12-17 · **Estado:** Aceptada (cierre técnico-documental)
+- **Contexto:** Fases 0–5 y Smoke de infraestructura completados; el objetivo era determinar viabilidad técnica y componentes reutilizables, no construir el producto. El siguiente paso acordado es definir el alcance funcional del MVP de gradIA chat fuera de este repositorio.
+- **Decisión:**
+  1. **Congelar el laboratorio** `mastra-whatsapp-poc` como referencia técnica versionada; etiquetar `v1.0.0-poc` y no agregar nuevas funcionalidades comerciales en este repositorio.
+  2. **No iniciar el CRM ni crear `gradia-chat`** en esta etapa; no refactorizar hacia la arquitectura definitiva aquí.
+  3. Mantener la documentación de cierre como fuente de verdad: `docs/FINAL_REPORT.md` (informe consolidado), `docs/REUSABILITY_MATRIX.md` (clasificación de componentes), `docs/INFRASTRUCTURE_SMOKE_RESULTS.md` (resultados/inventario del smoke) y documentos existentes actualizados.
+  4. **No confundir viabilidad técnica con preparación para producción:** las brechas de `FINAL_REPORT.md` §10 deberán resolverse durante el desarrollo del producto; los recursos del smoke pueden conservarse temporalmente como laboratorio con límites de costo o eliminarse solo con autorización.
+- **Consecuencias:** El repositorio queda listo para consulta/migración selectiva; cualquier trabajo posterior en `gradia-chat` debe partir del alcance funcional del MVP y de la matriz de reutilización, con pruebas E2E/carga/seguridad y autorización para servicios pagos.
