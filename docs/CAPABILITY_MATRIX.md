@@ -250,3 +250,18 @@ Tarifas OpenRouter reverificadas el 2026-12-16: `openai/gpt-6-luna` y `anthropic
 Costos calculados con `input` a 0.10/M, `cachedInputTokens` a 0.01/M y `output` a 0.50/M. Acumulado del proyecto: Fase 1 ≈ USD 0.0020 + Fase 2 ≈ USD 0.7033 + Fase 3 ≈ USD 0.0215 + Fase 4 ≈ USD 0.0327 + Fase 5 ≈ USD 0.0626 ≈ **USD 0.822 con caché** (≈ USD 1.776 conservador), muy por debajo del tope global USD 8.
 
 **Conclusiones / límites:** arquitectura híbrida recomendada (nativo Mastra para agentes/memoria/tools/workflows/contexto/Knowledge + control plane propio mínimo); brechas abiertas antes de producción: adapter durable real CRM/D1, Knowledge alpha keyword-only con LibSQL local sin verificación Workers/D1, tenant desde middleware/autenticación real, pulir duplicación de texto en crisis y juez solo en CI/release. Quedan 26 escenarios Golden sin prueba viva si se desea ampliar cobertura.
+
+## 9. Evidencia smoke de infraestructura — Cloud Run + Supabase + Cloudflare Pages + Mastra (2026-12-16/17)
+
+| Capacidad / verificación | Evidencia | Resultado |
+|---|---|---|
+| Cloud Run + Docker + Secret Manager | Imagen Artifact Registry `us-east5-docker.pkg.dev/gradia-smoke/gradia-smoke/backend:v1`; servicio `gradia-smoke` (1 vCPU/512MiB/min0/max2/conc5/120s); cuenta de servicio mínima + 4 secretos | ✅ |
+| Supabase PostgreSQL + Session Pooler TLS | Supabase CLI autenticado; `db push --dry-run` y aplicación de `20261216000001_smoke_schema.sql`; conexión 5432 con `prod-ca-2021.crt` y `rejectUnauthorized: true` (sin CA falla, con CA conecta); PostgreSQL 17.0.12 | ✅ |
+| PostgresStore/Memory/WM + control plane durable | Tablas Mastra creadas por `PostgresStore`; migración propia con restricciones únicas y RLS; GC12/GC38/GC42/GC45 persistidos; nueva revisión `gradia-smoke-00002-t6n` conserva WM/casos/tickets/correos/comprobantes (6/6) | ✅ |
+| Supabase Auth + membresías + aislamiento | Claves nuevas Publishable/Secret; login sintético A/B; sin token 401; token inválido 401; B no lee hilo ni WM de A (403); backend valida tenant por `smoke_tenant_members` y dueño por `smoke_thread_owners`; RLS como defensa adicional | ✅ |
+| PgVector + embeddings | `openai/text-embedding-3-small` vía OpenRouter OpenAI-compatible (1536 dims); `PgVector` con filtro obligatorio `tenantId`; A solo recupera 24 h y B solo 72 h | ✅ |
+| Supabase Storage privado | Bucket `gradia-smoke-private` privado; upload A 200; URL firmada A 200 y descarga 200; B 404; archivos sintéticos | ✅ |
+| Cloudflare Pages + frontend | Proyecto independiente `gradia-smoke-web`; build Vite con variables públicas; `https://gradia-smoke-web.pages.dev` 200; CORS preflight 204 permitido solo para origen Pages | ✅ |
+| Suite integral y concurrencia | `scripts/smoke-suite.ts` contra Cloud Run remoto: **49/49 checks**, incluidos GC07/GC12/GC38/GC42/GC45, auth, aislamiento, historial, WM, vector y Storage; 2 mensajes concurrentes + 6 lecturas simultáneas OK; 2 instancias observadas en Cloud Monitoring | ✅ |
+| Métricas y límites | Health cold ~0.86–0.97 s / warm 308 ms; chat 7.8–13.9 s; CPU ~1–13 % de 1 vCPU; memoria ~39–41 % (≈200MiB/512MiB); PostgreSQL `max_connections=60`, ~18 conexiones totales; suite 13 chats 135,702 in (112,116 caché)/2,480 out ≈ USD 0.0047 (comercial; semántico aparte) | ✅ (mediciones aproximadas de capa gratuita) |
+| Límites / pendientes | Pages legacy: `cf pages deploy` no soportado, se usó Wrangler 4 con OAuth de `cf`; `cf` recomienda Workers Static Assets a futuro. Embeddings no aparecen en `/api/models` de OpenRouter pero endpoint funciona. Falta prueba de navegador interactivo y carga sostenida. Billing Cloud Run activo con límite USD 5/mes; no contratar servicios adicionales sin autorización | ⚠️ documentado |

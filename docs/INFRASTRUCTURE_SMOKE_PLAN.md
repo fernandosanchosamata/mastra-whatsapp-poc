@@ -1,6 +1,6 @@
 # Infrastructure Smoke Plan — Cloud Run + Supabase + Cloudflare Pages + Mastra
 
-**Fecha:** 2026-12-16 · **Estado:** Planificado — pendiente de autorización humana para instalar herramientas y crear recursos remotos / activar facturación · **Commit de referencia del laboratorio:** `9a48bc4` (árbol limpio).
+**Fecha:** 2026-12-16 · **Estado:** EJECUTADO en local + remoto (2026-12-16/17) — resultados, métricas y conclusiones en `docs/INFRASTRUCTURE_SMOKE_RESULTS.md` · **Commit de referencia del laboratorio:** `9a48bc4` (árbol limpio).
 
 > Alcance: validar la infraestructura candidata de gradIA chat antes de construir el CRM. No se modifica el laboratorio existente (`src/phase2`–`src/phase5`, `tests/`, `workers/cloudflare-smoke/`) ni se crean recursos remotos hasta recibir autorización expresa. Todo dato y usuario será sintético.
 

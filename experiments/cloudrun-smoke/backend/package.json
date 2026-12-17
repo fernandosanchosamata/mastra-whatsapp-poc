@@ -13,6 +13,7 @@
     "test": "vitest run",
     "check:db": "tsx scripts/check-db.ts",
     "check:remote": "tsx scripts/check-remote.ts",
+    "check:connections": "tsx scripts/check-connections.ts",
     "seed": "tsx scripts/seed.ts"
   },
   "dependencies": {
