@@ -40,6 +40,22 @@ describe('configuración del smoke', () => {
 
     const config = loadConfig(baseEnv());
     expect(config.database.ssl).toMatchObject({ rejectUnauthorized: true });
+    expect(() =>
+      loadConfig(
+        baseEnv({
+          DATABASE_URL:
+            'postgresql://postgres.ref:pass@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=disable',
+        }),
+      ),
+    ).toThrow(/inseguro|TLS/i);
+    const withSslmode = loadConfig(
+      baseEnv({
+        DATABASE_URL:
+          'postgresql://postgres.ref:pass@aws-0-us-east-1.pooler.supabase.com:5432/postgres?sslmode=require',
+      }),
+    );
+    expect(withSslmode.database.connectionString).not.toContain('sslmode=');
+    expect(withSslmode.database.ssl).toMatchObject({ rejectUnauthorized: true });
 
     const withCa = buildSslConfig(
       'postgresql://postgres.ref:pass@aws-0-us-east-1.pooler.supabase.com:5432/postgres',
@@ -52,6 +68,7 @@ describe('configuración del smoke', () => {
 
     const local = buildSslConfig('postgresql://postgres:postgres@127.0.0.1:54322/postgres', {});
     expect(local.ssl).toBe(false);
+    expect(local.connectionStringForPg).toContain('127.0.0.1:54322');
   });
 
   it('acepta URL local de Supabase CLI sin TLS y limita pools', () => {

@@ -72,11 +72,12 @@ function parsePositiveInt(raw: string | undefined, fallback: number, name: strin
 export function buildSslConfig(databaseUrl: string, env: NodeJS.ProcessEnv): {
   ssl: false | ConnectionOptions;
   isLocal: boolean;
+  connectionStringForPg: string;
 } {
   const parsed = new URL(databaseUrl);
   const hostname = parsed.hostname.toLowerCase();
   const isLocal = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(hostname);
-  if (isLocal) return { ssl: false, isLocal: true };
+  if (isLocal) return { ssl: false, isLocal: true, connectionStringForPg: databaseUrl };
 
   // Supabase Session Pooler: exigir puerto 5432 (no Transaction Pooler 6543).
   if (hostname.includes('pooler.supabase.com') && parsed.port && parsed.port !== '5432') {
@@ -84,6 +85,16 @@ export function buildSslConfig(databaseUrl: string, env: NodeJS.ProcessEnv): {
       'DATABASE_URL debe usar el Session Pooler de Supabase en el puerto 5432 (TLS), no Transaction Pooler',
     );
   }
+
+  // Nunca permitir que sslmode del URL desactive o degrade la validación del certificado.
+  const sslmode = parsed.searchParams.get('sslmode')?.toLowerCase();
+  if (sslmode && !['require', 'verify-ca', 'verify-full'].includes(sslmode)) {
+    throw new Error(
+      'DATABASE_URL usa un sslmode inseguro; el smoke exige TLS con validación de certificado (rejectUnauthorized)',
+    );
+  }
+  // Quitar sslmode para que pg use el objeto ssl explícito con rejectUnauthorized: true.
+  parsed.searchParams.delete('sslmode');
 
   let ca: string | undefined;
   if (env.DATABASE_SSL_CA_PATH) {
@@ -93,7 +104,7 @@ export function buildSslConfig(databaseUrl: string, env: NodeJS.ProcessEnv): {
   }
 
   const ssl: ConnectionOptions = { rejectUnauthorized: true, ...(ca ? { ca } : {}) };
-  return { ssl, isLocal: false };
+  return { ssl, isLocal: false, connectionStringForPg: parsed.toString() };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -109,7 +120,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   }
 
   const databaseUrl = requireEnv(env, 'DATABASE_URL');
-  const { ssl } = buildSslConfig(databaseUrl, env);
+  const { ssl, connectionStringForPg } = buildSslConfig(databaseUrl, env);
   const poolMax = parsePositiveInt(env.PG_POOL_MAX, 4, 'PG_POOL_MAX');
   const vectorPoolMax = parsePositiveInt(env.PG_VECTOR_POOL_MAX, 1, 'PG_VECTOR_POOL_MAX');
   if (poolMax + vectorPoolMax > 10) {
@@ -136,7 +147,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       storageBucket: env.SUPABASE_STORAGE_BUCKET?.trim() || 'gradia-smoke-private',
     },
     database: {
-      connectionString: databaseUrl,
+      connectionString: connectionStringForPg,
       ssl,
       poolMax,
       vectorPoolMax,
