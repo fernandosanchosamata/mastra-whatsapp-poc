@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { API_BASE_URL, supabase } from './supabase';
 
@@ -41,10 +41,15 @@ function extractText(message: unknown): string {
   }
   if (content && typeof content === 'object') {
     const c = content as Record<string, unknown>;
+    if (typeof c.content === 'string') return c.content;
     if (typeof c.text === 'string') return c.text;
     if (Array.isArray(c.parts)) {
       return c.parts
-        .map((part) => (part && typeof part === 'object' && typeof (part as { text?: string }).text === 'string' ? (part as { text: string }).text : ''))
+        .map((part) =>
+          part && typeof part === 'object' && typeof (part as { text?: string }).text === 'string'
+            ? (part as { text: string }).text
+            : '',
+        )
         .join('');
     }
   }
@@ -53,6 +58,11 @@ function extractText(message: unknown): string {
 
 function newThreadId(): string {
   return `chat-${Date.now()}`;
+}
+
+function threadLabel(thread: ThreadSummary): string {
+  const title = thread.title?.trim();
+  return title || thread.id;
 }
 
 export default function App() {
@@ -65,10 +75,15 @@ export default function App() {
   const [messages, setMessages] = useState<Array<{ role: string; text: string }>>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
+  const [loadingThreads, setLoadingThreads] = useState(false);
+  const [loadingMessages, setLoadingMessages] = useState(false);
   const [error, setError] = useState('');
+  const [threadsError, setThreadsError] = useState('');
   const [lastMeta, setLastMeta] = useState<ChatResponse | null>(null);
+  const initializedRef = useRef(false);
 
   const token = session?.access_token;
+  const storageKey = session?.user?.id ? `smoke_thread_${session.user.id}` : null;
   const headers = useMemo(
     () => ({
       'content-type': 'application/json',
@@ -79,40 +94,81 @@ export default function App() {
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
+    const { data } = supabase.auth.onAuthStateChange((_event, next) => {
+      if (!next) initializedRef.current = false;
+      setSession(next);
+    });
     return () => data.subscription.unsubscribe();
   }, []);
-
-  async function loadThreads() {
-    if (!token) return;
-    const res = await fetch(`${API_BASE_URL}/api/threads`, { headers });
-    if (!res.ok) return;
-    const data = (await res.json()) as { threads: ThreadSummary[] };
-    setThreads(data.threads);
-  }
 
   async function loadMessages(id: string) {
     if (!token) return;
     setThreadId(id);
+    if (storageKey) localStorage.setItem(storageKey, id);
+    setLoadingMessages(true);
+    setError('');
     setLastMeta(null);
-    const res = await fetch(`${API_BASE_URL}/api/threads/${encodeURIComponent(id)}/messages`, { headers });
-    if (!res.ok) {
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/threads/${encodeURIComponent(id)}/messages`, { headers });
+      if (!res.ok) {
+        setMessages([]);
+        setError(`No se pudo cargar el historial (HTTP ${res.status})`);
+        return;
+      }
+      const data = (await res.json()) as { messages: unknown[] };
+      setMessages(
+        data.messages
+          .map((message) => {
+            const record = message as { role?: string };
+            return { role: record.role ?? 'assistant', text: extractText(message) };
+          })
+          .filter((message) => message.text.trim().length > 0),
+      );
+    } catch (err) {
       setMessages([]);
-      return;
+      setError(err instanceof Error ? err.message : 'Error de red al cargar historial');
+    } finally {
+      setLoadingMessages(false);
     }
-    const data = (await res.json()) as { messages: unknown[] };
-    setMessages(
-      data.messages
-        .map((message) => {
-          const record = message as { role?: string };
-          return { role: record.role ?? 'assistant', text: extractText(message) };
-        })
-        .filter((message) => message.text.trim().length > 0),
-    );
+  }
+
+  async function loadThreads() {
+    if (!token) return;
+    setLoadingThreads(true);
+    setThreadsError('');
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/threads`, { headers });
+      if (!res.ok) {
+        setThreadsError(`No se pudo cargar el historial (HTTP ${res.status})`);
+        return;
+      }
+      const data = (await res.json()) as { threads: ThreadSummary[] };
+      const loaded = data.threads;
+      setThreads(loaded);
+      if (!initializedRef.current) {
+        initializedRef.current = true;
+        const stored = storageKey ? localStorage.getItem(storageKey) : null;
+        const storedThread = stored ? loaded.find((thread) => thread.id === stored) : undefined;
+        if (storedThread) {
+          await loadMessages(storedThread.id);
+        } else if (loaded.length > 0) {
+          await loadMessages(loaded[0].id);
+        } else {
+          setThreadId(newThreadId());
+        }
+      }
+    } catch (err) {
+      setThreadsError(err instanceof Error ? err.message : 'Error de red al cargar hilos');
+    } finally {
+      setLoadingThreads(false);
+    }
   }
 
   useEffect(() => {
-    if (session) void loadThreads();
+    if (session) {
+      initializedRef.current = false;
+      void loadThreads();
+    }
   }, [session?.access_token]);
 
   async function handleLogin(event: React.FormEvent) {
@@ -127,6 +183,10 @@ export default function App() {
     setThreads([]);
     setMessages([]);
     setLastMeta(null);
+    setError('');
+    setThreadsError('');
+    setThreadId(newThreadId());
+    initializedRef.current = false;
   }
 
   async function handleSend(event: React.FormEvent) {
@@ -150,12 +210,20 @@ export default function App() {
       }
       setLastMeta(data);
       setMessages((prev) => [...prev, { role: 'assistant', text: data.response }]);
+      if (storageKey) localStorage.setItem(storageKey, threadId);
       void loadThreads();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Error de red');
     } finally {
       setBusy(false);
     }
+  }
+
+  async function handleNewConversation() {
+    setThreadId(newThreadId());
+    setMessages([]);
+    setLastMeta(null);
+    setError('');
   }
 
   if (!session) {
@@ -180,21 +248,16 @@ export default function App() {
           <strong>{session.user.email}</strong>
           <button onClick={handleLogout}>Logout</button>
         </div>
-        <button
-          onClick={() => {
-            setThreadId(newThreadId());
-            setMessages([]);
-            setLastMeta(null);
-          }}
-        >
-          Nueva conversación
-        </button>
+        <button onClick={() => void handleNewConversation()}>Nueva conversación</button>
         <h2>Historial</h2>
+        {loadingThreads && <p className="meta">Cargando historial…</p>}
+        {threadsError && <p className="error">{threadsError}</p>}
+        {!loadingThreads && !threadsError && threads.length === 0 && <p className="meta">Sin conversaciones aún.</p>}
         <ul>
           {threads.map((thread) => (
             <li key={thread.id}>
               <button className={thread.id === threadId ? 'active' : ''} onClick={() => void loadMessages(thread.id)}>
-                {thread.title ?? thread.id}
+                {threadLabel(thread)}
               </button>
             </li>
           ))}
@@ -206,6 +269,7 @@ export default function App() {
           <code>{threadId}</code>
         </header>
         <div className="messages">
+          {loadingMessages && <p className="meta">Cargando mensajes…</p>}
           {messages.map((message, index) => (
             <div key={index} className={`bubble ${message.role}`}>
               {message.text}
