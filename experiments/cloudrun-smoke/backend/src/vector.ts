@@ -1,5 +1,6 @@
 import { PgVector } from '@mastra/pg';
 import type { AppConfig } from './config';
+import { getPgConnectionParams } from './db';
 
 /**
  * Embeddings + PgVector (pgvector) para conocimiento autorizado por tenant.
@@ -57,10 +58,15 @@ export class TenantVectorStore {
 
   private getVector(): PgVector {
     if (!this.vector) {
+      const params = getPgConnectionParams(this.config);
       this.vector = new PgVector({
         id: 'cloudrun-smoke-vector',
-        connectionString: this.config.database.connectionString,
-        ssl: this.config.database.ssl,
+        host: params.host,
+        port: params.port,
+        database: params.database,
+        user: params.user,
+        password: params.password,
+        ssl: params.ssl,
         max: this.config.database.vectorPoolMax,
       });
     }

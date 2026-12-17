@@ -1,14 +1,38 @@
-import { Pool, type PoolClient, type QueryResultRow } from 'pg';
+import { Pool, type PoolClient, type PoolConfig, type QueryResultRow } from 'pg';
 import type { AppConfig } from './config';
 
+export interface PgConnectionParams {
+  host: string;
+  port: number;
+  database: string;
+  user: string;
+  password: string;
+  ssl: PoolConfig['ssl'];
+}
+
 /**
- * Pool PostgreSQL acotado por instancia. TLS estricto para Supabase Session Pooler
- * (rejectUnauthorized: true) y sin TLS solo para Supabase local en localhost.
+ * Importante: node-postgres aplica la connectionString DESPUÉS del config y
+ * `pg-connection-string` puede sobrescribir `ssl` con `false` si el URL no
+ * trae sslmode. Por eso construimos parámetros explícitos host/puerto/usuario/
+ * contraseña y pasamos SIEMPRE nuestro objeto ssl con validación de certificado.
  */
-export function createDatabasePool(config: AppConfig): Pool {
-  const pool = new Pool({
-    connectionString: config.database.connectionString,
+export function getPgConnectionParams(config: AppConfig): PgConnectionParams {
+  const url = new URL(config.database.connectionString);
+  return {
+    host: url.hostname,
+    port: Number(url.port || 5432),
+    database: decodeURIComponent(url.pathname.replace(/^\/+/, '') || 'postgres'),
+    user: decodeURIComponent(url.username),
+    password: decodeURIComponent(url.password),
     ssl: config.database.ssl,
+  };
+}
+
+/** Pool PostgreSQL acotado por instancia con TLS estricto para Supabase remoto. */
+export function createDatabasePool(config: AppConfig): Pool {
+  const params = getPgConnectionParams(config);
+  const pool = new Pool({
+    ...params,
     max: config.database.poolMax,
     idleTimeoutMillis: config.database.idleTimeoutMillis,
     connectionTimeoutMillis: config.database.connectionTimeoutMillis,

@@ -12,6 +12,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "check:db": "tsx scripts/check-db.ts",
+    "check:remote": "tsx scripts/check-remote.ts",
     "seed": "tsx scripts/seed.ts"
   },
   "dependencies": {

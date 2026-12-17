@@ -5,6 +5,7 @@ import { getTenantCommercialInstructions, getTenantConfig, tenantMemoryIds } fro
 import { findInternalCategoryLeaks } from '../src/visibility';
 import { findInternalReferenceLeaks } from '../src/internal-refs';
 import { tenantObjectPath } from '../src/storage';
+import { getPgConnectionParams } from '../src/db';
 
 function baseEnv(overrides: Record<string, string> = {}): NodeJS.ProcessEnv {
   return {
@@ -69,6 +70,13 @@ describe('configuración del smoke', () => {
     const local = buildSslConfig('postgresql://postgres:postgres@127.0.0.1:54322/postgres', {});
     expect(local.ssl).toBe(false);
     expect(local.connectionStringForPg).toContain('127.0.0.1:54322');
+
+    // Los parámetros explícitos para `pg` conservan ssl con validación y nunca usan connectionString
+    // (pg-connection-string podría sobrescribir ssl con false).
+    const params = getPgConnectionParams(config);
+    expect(params).toMatchObject({ host: 'aws-0-us-east-1.pooler.supabase.com', port: 5432, database: 'postgres' });
+    expect(params.ssl).toMatchObject({ rejectUnauthorized: true });
+    expect(params).not.toHaveProperty('connectionString');
   });
 
   it('acepta URL local de Supabase CLI sin TLS y limita pools', () => {
