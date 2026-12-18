@@ -105,3 +105,20 @@ La infraestructura candidata **Cloud Run (Node/Hono/Mastra) + Supabase PostgreSQ
 **Propuesta:** conservar los recursos del smoke (`gradia-smoke`, `senses-smoke`, `gradia-smoke-web`) mientras se hacen las pruebas manuales y se define el MVP, monitoreando el límite de USD 5/mes y las alertas; si el laboratorio se cierra, eliminar **solo** los recursos del smoke (Cloud Run, Artifact Registry, Secret Manager/secrets, cuenta de servicio, Pages `gradia-smoke-web`, proyecto Supabase `senses-smoke`) tras exportar/conservar la documentación y evidencia versionada. No borrar ni cambiar configuraciones remotas sin autorización.
 
 **Actualización UI (post-smoke):** el usuario detectó que el historial no cargaba y que un mensaje enviado desaparecía tras recargar. Causa: títulos vacíos (`title: ""`) renderizaban botones sin texto y el `threadId` no se persistía entre recargas. Corregido en `experiments/cloudrun-smoke/frontend/src/App.tsx` (fallback al id, selección persistida por usuario en `localStorage`, auto-selección del último hilo, estados de carga/error) y redeployado en Pages (commit `d45c874`). **Verificación visual manual final pendiente de confirmación del usuario.**
+
+## 7. Limpieza ejecutada (2026-12-17)
+
+Con autorización del usuario («realiza la limpieza siempre y cuando no afecte a lo que ya está funcionando») se eliminaron **únicamente los recursos creados para el smoke**:
+
+| Recurso eliminado | Verificación |
+|---|---|
+| Cloud Run `gradia-smoke` (región `us-east5`) | `gcloud run services list` sin servicios; URL `gradia-smoke-1076212584535.us-east5.run.app` ya no responde (404) |
+| Artifact Registry `gradia-smoke` (`us-east5`, imagen `backend:v1`) | `gcloud artifacts repositories list` vacío |
+| Secret Manager: `openrouter-api-key`, `embeddings-api-key`, `database-url`, `supabase-secret-key` | `gcloud secrets list` vacío |
+| Cuenta de servicio `gradia-smoke-run@gradia-smoke.iam.gserviceaccount.com` | `gcloud iam service-accounts list` solo muestra la cuenta por defecto de Compute, no la del smoke |
+| Cloudflare Pages `gradia-smoke-web` | `cf pages get gradia-smoke-web` → 404 Project not found; `cf pages list` conserva `gradia-chat-web` y `gradia-labs` |
+| Supabase `senses-smoke` (ref `qzlxkuskrasoxchbcojb`: PostgreSQL, Auth, Storage, pgvector, tablas y usuarios sintéticos) | `supabase projects list` conserva únicamente `gradia-chat-staging` (`ACTIVE_HEALTHY`); `senses-smoke` eliminado |
+
+**Recursos preservados sin cambios:** Cloudflare Pages `gradia-chat-web` y `gradia-labs`; Supabase `gradia-chat-staging`; cuentas/recursos preexistentes de clientes; cuenta por defecto de Compute; proyecto GCP `gradia-smoke` (vacío, sin servicios del smoke), APIs habilitadas y presupuesto/alertas del usuario (sin costo por APIs activas). No se eliminaron ni modificaron recursos ajenos al smoke.
+
+**Estado tras limpieza:** el backend/frontend del smoke ya no están desplegados; el código, migraciones, seed, Dockerfile, documentación, resultados y tag `v1.0.0-poc` permanecen en el repositorio y permiten recrearlo si se necesita. Los archivos `.env` locales siguen ignorados por Git.

@@ -171,7 +171,7 @@ La evidencia respalda reutilizar la arquitectura y los componentes del laborator
 4. **Refactorizar antes de incorporar:** generalizar catálogo/servicios/prompts/tenant IDs (quitar Senses), limpiar `smoke_*`/endpoints de smoke, renombrar tablas, agregar RLS/grants completos, auth multiusuario/roles, observabilidad y CI.
 5. **Mantener el principio determinista primero:** precios, estado, idempotencia, crisis y derivaciones en código; LLM solo redacción/interpretación y juez selectivo en evaluación.
 6. **Validar la migración a producción con evidencia propia:** pruebas de carga/costos reales, E2E de navegador, integración real con CRM y autorización previa para cualquier servicio pago.
-7. **Recursos:** mantener los del smoke como laboratorio mientras se define el MVP (Cloud Run min 0, Supabase Free, Pages Free, límite USD 5/mes); revisar costos y eliminar los recursos del smoke si se decide cerrar el laboratorio, sin tocar recursos de clientes. Cualquier eliminación o cambio de billing requiere autorización.
+7. **Recursos:** los recursos remotos del smoke fueron **eliminados el 2026-12-17 con autorización** (Cloud Run `gradia-smoke`, Artifact Registry, Secret Manager, cuenta de servicio, Pages `gradia-smoke-web` y Supabase `senses-smoke`; detalle en `INFRASTRUCTURE_SMOKE_RESULTS.md` §7). Se preservaron `gradia-chat-web`, `gradia-labs`, `gradia-chat-staging` y recursos de clientes. El código/migraciones/documentación permiten recrear el smoke si hace falta; no recrear ni modificar recursos remotos sin autorización.
 
 ## Anexo A — Reproducibilidad y verificaciones
 
